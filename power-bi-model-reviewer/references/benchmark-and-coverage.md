@@ -75,7 +75,7 @@ Optionally list the stages of the value chain on the source (`stages`, in order)
 
 ## Matching and classification
 
-`match_coverage.py` matches each row to a measure by, in order: the reviewer's `matched_measure` (`REVIEWER_CONFIRMED`), exact normalised name (`EXACT_NAME`), weighted token overlap between KPI and measure names with period and arithmetic qualifiers weighted double (`TOKEN_OVERLAP`, a `CANDIDATE` the reviewer confirms by setting `matched_measure`). Required dimensions are checked against table and column names.
+`match_coverage.py` matches each row to a measure by, in order: the reviewer's `matched_measure` (`REVIEWER_CONFIRMED`), exact normalised name (`EXACT_NAME`), weighted token overlap between KPI and measure names with period and arithmetic qualifiers weighted double (`TOKEN_OVERLAP`, a `CANDIDATE` the reviewer confirms by setting `matched_measure`). Required dimensions are checked against table and column names. Token matching is generous on purpose and will sometimes pair a KPI with a measure that merely shares a word: "LTM revenue" with a plain revenue measure. Read every `CANDIDATE`. Confirm a right one by setting `matched_measure` to the measure's name, and reject a wrong one by setting it to `NONE`, after which the row is classified as if no measure existed.
 
 | Status | Meaning |
 |---|---|

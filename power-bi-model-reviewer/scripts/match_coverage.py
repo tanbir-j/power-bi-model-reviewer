@@ -159,13 +159,16 @@ def main():
         ref = r['requirement_id'] if record == 'requirement' else r['benchmark_id']
         want = tokens(r['kpi']) | tokens(r.get('definition') or '')
         match, basis, score = None, None, 0.0
-        if r.get('matched_measure'):
+        rejected = r.get('matched_measure') == 'NONE'  # the reviewer has looked and no measure in the model is this KPI
+        if r.get('matched_measure') and not rejected:
             match = next((m for m in measures if m['name'] == r['matched_measure']), None)
             basis = 'REVIEWER_CONFIRMED' if match else None
-        if not match:
+        if not match and not rejected:
             match = next((m for m in measures if norm_name(m['name']) == norm_name(r['kpi'])), None)
             basis = 'EXACT_NAME' if match else None
-        if not match and want:
+        if rejected:
+            basis = 'REVIEWER_REJECTED'
+        if not match and not rejected and want:
             best = None
             for m in measures:
                 sc = score_match(r['kpi'], r.get('definition'), m['name'], m.get('description'))

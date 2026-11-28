@@ -15,6 +15,7 @@
 - Two rules, 55 in all: MOD-008 parallel tables with the same shape, DAX-007 measure family that differs only by a literal.
 - Performance baseline: where a remodel is likely, the reports list what to time before anything changes.
 - Findings may carry a before and after illustration, always proposed and never applied, with a required equivalence test.
+- A wrong candidate match can be rejected by setting `matched_measure` to `NONE`.
 - Regression suite: 46 cases.
 
 ## 0.4.0
