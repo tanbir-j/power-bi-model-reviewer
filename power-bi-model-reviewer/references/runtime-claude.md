@@ -1,7 +1,11 @@
-# Claude runtime
+# Claude / Cowork runtime
 
-Use an organisation-approved Claude Team or Enterprise workspace. Do not use a personal Free, Pro or Max account for organisationally sensitive files merely because browser incognito or a private project is enabled.
+Use a client-approved working folder containing only sanitised review artefacts.
 
-Prefer a Cowork or Desktop working folder containing sanitised TMDL, PBIR, JSON, CSV and screenshots. Claude need not consume PBIX directly. Use a local extractor or Power BI Service/API workflow to create the review pack, scan and redact locally, then analyse only the sanitised folder.
-
-Where code execution is available, run the bundled scanner and inventory scripts. Where it is not, require local sanitisation and use the supplied text artefacts. Produce Markdown, CSV, Mermaid, SVG or HTML outputs as supported.
+- Intake runs on the client's machine: `python3 scripts/prepare_review_pack.py <folder-or-zip> <pack>`. Only a `READY` manifest is uploaded, with its `sanitised/` folder. If raw artefacts arrive instead, run the script host-side as verification and apply the rotate-not-resubmit rule in `security-and-intake.md`.
+- Pipeline: `build_evidence_core.py <pack> core.json [--capture <dir>] [--import tool=file]` → `generate_maps.py core.json maps/` → `run_structural_checks.py core.json rules/ checks.json` → `derive_handover.py core.json handover/` → for `understand`, extract requirements into `requirements.json` then `match_coverage.py core.json requirements.json coverage/` → `generate_capture_tests.py core.json tests.dax` (send to the client for the second capture round) → reviewer writes findings → `validate_review_outputs.py findings.json --evidence-core core.json --manifest <pack>/manifest.json` → `place_ladders.py core.json checks.json handover/ ladders/ --coverage coverage/ --maps maps/` → for `understand`, `build_passport.py core.json checks.json handover/ passport/ --coverage coverage/ --ladders ladders/ [--previous <last passport.json>]` → `render_check_report.py` or `render_understand_report.py core.json checks.json report.md --handover handover/ --maps maps/ --findings findings.json --coverage coverage/ --ladders ladders/ --passport passport/` → for `target-design` only, `build_target_design.py core.json handover/ target-design/ --coverage coverage/` (add `--diff diff/` after `diff_evidence_cores.py previous-core.json core.json diff/` on a repeat review).
+- Run `python3 tests/run_regression.py` once after installing or updating the skill. A failing suite means the scripts cannot be trusted on a client file.
+- Prefer TMDL/PBIR/CSV evidence over attempting to interpret a PBIX; a PBIX in the folder is excluded by policy, not read.
+- Cowork or browser inspection of a rendered report is presentation evidence only and never establishes model, M or DAX coverage.
+- Host hooks may run pre/post validation where supported; they supplement the client-side boundary and never replace it.
+- Same evidence core, schemas and output contracts as the GPT route.

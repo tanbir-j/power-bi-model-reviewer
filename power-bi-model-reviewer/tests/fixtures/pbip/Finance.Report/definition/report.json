@@ -1,0 +1,5 @@
+{"$schema":"https://developer.microsoft.com/json-schemas/fabric/item/report/definition/report/2.0.0/schema.json",
+ "themeCollection":{"baseTheme":{"name":"CY24SU10","reportVersionAtImport":"5.61","type":"SharedResources"},"customTheme":{"name":"ContosoFinance","reportVersionAtImport":"5.61","type":"RegisteredResources"}},
+ "settings":{"useStylableVisualContainerHeader":true},
+ "filterConfig":{"filters":[{"name":"rf1","field":{"Column":{"Expression":{"SourceRef":{"Entity":"DimDate"}},"Property":"Year"}},"type":"Categorical"}]},
+ "resourcePackages":[{"name":"RegisteredResources","type":"RegisteredResources","items":[{"name":"ContosoFinance","path":"ContosoFinance.json","type":"CustomTheme"},{"name":"logo","path":"logo.png","type":"Image"}]}]}

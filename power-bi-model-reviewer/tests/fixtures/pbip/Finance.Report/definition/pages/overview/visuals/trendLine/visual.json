@@ -1,0 +1,11 @@
+{"$schema":"https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/1.0.0/schema.json","name":"trendLine",
+ "position":{"x":360,"y":40,"z":1,"width":880,"height":300,"tabOrder":1},
+ "visual":{"visualType":"lineChart",
+  "query":{"queryState":{
+    "Category":{"projections":[{"field":{"HierarchyLevel":{"Expression":{"Hierarchy":{"Expression":{"SourceRef":{"Entity":"DimDate"}},"Hierarchy":"Calendar"}},"Level":"Month"}},"queryRef":"DimDate.Calendar.Month","nativeQueryRef":"Month","active":true}]},
+    "Y":{"projections":[{"field":{"Measure":{"Expression":{"SourceRef":{"Entity":"FactGL"}},"Property":"Amount YTD"}},"queryRef":"FactGL.Amount YTD","nativeQueryRef":"Amount YTD"},
+                        {"field":{"Measure":{"Expression":{"SourceRef":{"Entity":"FactGL"}},"Property":"Amount PY"}},"queryRef":"FactGL.Amount PY","nativeQueryRef":"Amount PY"}]}}},
+  "objects":{"valueAxis":[{"properties":{"start":{"expr":{"Literal":{"Value":"500000L"}}},"gridlineShow":{"expr":{"Literal":{"Value":"true"}}}}}],
+             "labels":[{"properties":{"show":{"expr":{"Literal":{"Value":"true"}}}}}],
+             "dataPoint":[{"properties":{"fill":{"solid":{"color":{"expr":{"Literal":{"Value":"'#FF0000'"}}}}}},"selector":{"metadata":"FactGL.Amount YTD"}}]},
+  "visualContainerObjects":{"background":[{"properties":{"show":{"expr":{"Literal":{"Value":"true"}}}}}],"border":[{"properties":{"show":{"expr":{"Literal":{"Value":"true"}}}}}]}}}

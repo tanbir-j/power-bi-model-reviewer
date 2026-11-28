@@ -1,0 +1,4 @@
+// Capture pack 01 - tables. Run in DAX query view (Power BI Desktop, Nov 2024 or later) or via XMLA.
+// Export the result as CSV named tables.csv. Returns metadata only, no data.
+EVALUATE
+INFO.VIEW.TABLES()

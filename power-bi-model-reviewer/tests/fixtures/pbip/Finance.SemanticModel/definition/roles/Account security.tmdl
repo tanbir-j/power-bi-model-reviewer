@@ -1,0 +1,5 @@
+/// Restricts accounts to the signed-in user's assignments via the bridge
+role 'Account security'
+	modelPermission: read
+
+	tablePermission DimUser = DimUser[UPN] = USERPRINCIPALNAME()

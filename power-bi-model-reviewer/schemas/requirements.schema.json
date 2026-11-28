@@ -1,0 +1,378 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "power-bi-model-reviewer/requirements/2.0.0",
+  "title": "Requirements and benchmarks",
+  "description": "Two lists, kept apart on purpose. `requirements` is what the client asked for, extracted by the reviewer from whatever document the client has. `benchmarks` is what research or model knowledge suggests a function of this kind reports. A benchmark is not a requirement: it counts towards coverage and gaps only once the client has confirmed it applies. Inputs stay flexible; only the KPI is mandatory on either list.",
+  "type": "object",
+  "required": [
+    "requirements_version",
+    "source"
+  ],
+  "properties": {
+    "requirements_version": {
+      "type": "string"
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "documents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "information-strategy | data-lineage | kpi-list | deck | spreadsheet | other"
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "searches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "query",
+              "retrieved_on"
+            ],
+            "properties": {
+              "query": {
+                "type": "string"
+              },
+              "retrieved_on": {
+                "type": "string"
+              },
+              "urls": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the model's declared purpose that requirements and benchmarks were scoped to"
+        },
+        "extracted_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "extracted_on": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "requirement_id",
+          "kpi",
+          "basis"
+        ],
+        "properties": {
+          "requirement_id": {
+            "type": "string",
+            "pattern": "^R-[0-9]{3,4}$"
+          },
+          "decision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the decision or action the KPI supports"
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the business question"
+          },
+          "kpi": {
+            "type": "string",
+            "minLength": 2
+          },
+          "definition": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required_grain": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required_dimensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "threshold_or_action": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "matched_measure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "reviewer-confirmed measure name in the model, overriding the matcher"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cadence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accountable_role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the client role accountable for the KPI or decision, as the client source states it. A role, not a person"
+          },
+          "named_owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "optional named person, only where the client source names one and a role alone would not do"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "INFERRED"
+            ],
+            "description": "OBSERVED when the source states the KPI; INFERRED when the reviewer derived it from the source"
+          },
+          "locator": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "page, section, slide or sheet/row in the client source"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "optional: version of the requirement in the client source"
+          },
+          "horizon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "optional: how far back or forward the answer must reach"
+          },
+          "timeliness": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "optional: how fresh the answer must be"
+          },
+          "control_level": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "optional: how strictly the number is controlled, for example a mandatory reconciliation"
+          },
+          "acceptance_criteria": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "optional: what the client would accept as met"
+          }
+        }
+      }
+    },
+    "benchmarks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "benchmark_id",
+          "kpi",
+          "applicability",
+          "provenance"
+        ],
+        "properties": {
+          "benchmark_id": {
+            "type": "string",
+            "pattern": "^B-[0-9]{3,4}$"
+          },
+          "decision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the decision or action the KPI supports"
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the business question"
+          },
+          "kpi": {
+            "type": "string",
+            "minLength": 2
+          },
+          "definition": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required_grain": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required_dimensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "threshold_or_action": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "matched_measure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "reviewer-confirmed measure name in the model, overriding the matcher"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "applicability": {
+            "type": "string",
+            "enum": [
+              "IN_SCOPE",
+              "OUT_OF_SCOPE",
+              "UNCONFIRMED"
+            ],
+            "description": "UNCONFIRMED until someone decides. IN_SCOPE only when the client has confirmed it applies; OUT_OF_SCOPE when it falls outside the declared purpose. Either needs applicability_note"
+          },
+          "applicability_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "who confirmed it and when (IN_SCOPE), or why it is outside scope (OUT_OF_SCOPE)"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "SUPPLIED",
+              "WEB_RESEARCH",
+              "MODEL_KNOWLEDGE"
+            ],
+            "description": "SUPPLIED here means a third-party framework the client handed over, which is still a benchmark and not their requirement"
+          },
+          "source_tier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "statutory",
+              "professional_practice",
+              "common_management_reporting",
+              "vendor",
+              "speculative",
+              null
+            ]
+          },
+          "source_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL or citation; required for WEB_RESEARCH"
+          },
+          "checked_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "date the source was checked; required for WEB_RESEARCH"
+          },
+          "typical_owner_role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the role that commonly owns this KPI elsewhere. Never evidence that the client role of that name owns it"
+          }
+        }
+      }
+    }
+  }
+}

@@ -5,6 +5,29 @@
 - Prepare private GitHub repository structure.
 - Add repository security and contribution guidance.
 
+## 0.4.0
+
+Rebuilt evidence engine. One evidence core, three jobs: `check`, `understand`, `target-design`.
+
+- Intake: policy exclusions so a standard PBIP folder reaches `READY`; `BLOCKED` reserved for suspected secrets and unsafe paths; per-file SHA-256 and pattern-set hash in the manifest. `prepare_review_pack.py` replaces `scan_secrets.py`.
+- Parsers: indentation-aware TMDL parser; PBIR adapter with bindings, positions, formatting summary, filters, bookmarks and theme; legacy `report.json`; TMSL/.bim.
+- Capture pack: DAX `INFO` and `INFO.VIEW` queries the client runs in Power BI Desktop, plus generated tests (orphan keys, key uniqueness, date gaps, control totals). `PASS` and `FAIL` come only from tests that ran.
+- Rules: 53 declarative rules in eight families and four tiers, each citing its authority; results are `CANDIDATE` or `OBSERVED`.
+- Maps: bus matrix with shape classification, filter propagation with ambiguous-path detection, lineage, DAX dependencies, report bindings.
+- Handover: dead objects, change impact with blast radius, trust ladder, glossary stubs, rename map.
+- Requirements and coverage: one file with two lists that are never merged. `requirements` is what the client asked for; `benchmarks` is what research suggests, each with an applicability of `UNCONFIRMED`, `IN_SCOPE` or `OUT_OF_SCOPE`. A benchmark counts towards coverage and gaps only once the client has confirmed it applies. Coverage matrix: `COVERED`, `DEFINED_NOT_SURFACED`, `ABSENT`, `NOT_FEASIBLE`. Ownership is role-first: `accountable_role` and optional `named_owner` on requirements, `typical_owner_role` on benchmarks.
+- Standalone: the skill needs no other skill and exchanges no format with one. The shared-reference contract is removed.
+- Art of the possible: three ladders placed by evidence, next rung only, every suggestion with its trigger.
+- Model Health Passport: eleven condition statuses with a delta against the previous review; no score.
+- Renderers for the `check` and `understand` reports; re-run diff between two reviews of the same model.
+- `target-design` (previously drafted as `rebuild`): target bus matrix, conformed dimensions, measure catalogue and TMDL stubs. It designs and does not build.
+- Validator: schema, evidence-reference resolution against the core, runtime-evidence requirement for `PASS`/`FAIL`.
+- Regression suite: 43 cases on synthetic fixtures (`python3 power-bi-model-reviewer/tests/run_regression.py`).
+- ChatGPT: explicit invocation only (`policy.allow_implicit_invocation: false`); `SKILL.md` frontmatter reduced to `name` and `description`, description within 1,024 characters; `short_description` within 64.
+- Capture pack wording tightened: preferred for semantic-model metadata, statistics and tests; definition files remain preferred for lineage, Power Query and report structure. The Passport no longer reports evidence coverage as supported from a capture pack alone.
+
+Not yet run on a client model.
+
 ## 0.2.0
 
 - Combine GPT and Claude runtime routes.

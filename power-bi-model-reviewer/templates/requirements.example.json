@@ -1,0 +1,177 @@
+{
+  "requirements_version": "2.0.0",
+  "source": {
+    "documents": [
+      {
+        "name": "Contoso Finance Information Strategy and Data Lineage v2.docx",
+        "kind": "information-strategy",
+        "version": "2.0",
+        "date": "2026-05",
+        "sha256": null
+      }
+    ],
+    "scope": "management reporting of ledger spend against budget for cost-centre owners",
+    "extracted_by": "reviewer",
+    "extracted_on": "2026-09-17",
+    "searches": [
+      {
+        "query": "spend analysis KPIs supplier concentration finance function",
+        "retrieved_on": "2026-09-17",
+        "urls": [
+          "https://example.invalid/spend-analysis-practice"
+        ]
+      }
+    ]
+  },
+  "requirements": [
+    {
+      "requirement_id": "R-001",
+      "decision": "Approve or challenge monthly cost-centre spend",
+      "question": "How much have we spent this year against plan?",
+      "kpi": "Total spend YTD",
+      "definition": "Sum of posted ledger amounts, expense accounts, financial year to date",
+      "required_grain": "month",
+      "required_dimensions": [
+        "Date",
+        "Account",
+        "Cost Centre"
+      ],
+      "cadence": "monthly",
+      "threshold_or_action": "Challenge when YTD spend exceeds YTD budget by more than 5%",
+      "accountable_role": "Head of FP&A",
+      "basis": "OBSERVED",
+      "locator": "section 4.2",
+      "matched_measure": null
+    },
+    {
+      "requirement_id": "R-002",
+      "decision": "Approve or challenge monthly cost-centre spend",
+      "question": "Where are we over budget?",
+      "kpi": "Variance vs budget",
+      "definition": "Actual spend less budget, same period, same accounts",
+      "required_grain": "month",
+      "required_dimensions": [
+        "Date",
+        "Account",
+        "Cost Centre"
+      ],
+      "cadence": "monthly",
+      "threshold_or_action": "Variance over 5% or \u00a350k triggers commentary",
+      "accountable_role": "Head of FP&A",
+      "basis": "OBSERVED",
+      "locator": "section 4.2"
+    },
+    {
+      "requirement_id": "R-003",
+      "decision": "Approve or challenge monthly cost-centre spend",
+      "question": "Where are we over budget, in proportion?",
+      "kpi": "Variance %",
+      "definition": "Variance vs budget divided by budget",
+      "required_grain": "month",
+      "required_dimensions": [
+        "Date",
+        "Cost Centre"
+      ],
+      "cadence": "monthly",
+      "threshold_or_action": "as R-002",
+      "accountable_role": "Head of FP&A",
+      "basis": "OBSERVED",
+      "locator": "section 4.2"
+    },
+    {
+      "requirement_id": "R-004",
+      "decision": "Reforecast at half year",
+      "question": "How does this year compare with last?",
+      "kpi": "Spend vs prior year",
+      "definition": "Actual spend for the period less the same period last year",
+      "required_grain": "month",
+      "required_dimensions": [
+        "Date",
+        "Account"
+      ],
+      "cadence": "quarterly",
+      "threshold_or_action": null,
+      "accountable_role": "FP&A analyst",
+      "basis": "INFERRED",
+      "locator": "section 5.1 (implied by the prior-year comparison narrative)"
+    },
+    {
+      "requirement_id": "R-005",
+      "decision": "Approve headcount requests",
+      "question": "What is our headcount cost run-rate?",
+      "kpi": "Headcount",
+      "definition": "Full-time equivalents at period end",
+      "required_grain": "month",
+      "required_dimensions": [
+        "Date",
+        "Cost Centre",
+        "Employee"
+      ],
+      "cadence": "monthly",
+      "threshold_or_action": "Freeze when run-rate exceeds budgeted FTE",
+      "accountable_role": "HR Business Partner",
+      "basis": "OBSERVED",
+      "locator": "section 4.4"
+    },
+    {
+      "requirement_id": "R-006",
+      "decision": "Close the month",
+      "question": "Are the ledger and the report reconciled?",
+      "kpi": "Ledger control total",
+      "definition": "Sum of all posted amounts equals the trial balance control total",
+      "required_grain": "month",
+      "required_dimensions": [
+        "Date"
+      ],
+      "cadence": "monthly",
+      "threshold_or_action": "Any difference blocks sign-off",
+      "accountable_role": "Financial Controller",
+      "basis": "OBSERVED",
+      "locator": "section 6.1",
+      "control_level": "mandatory reconciliation before sign-off",
+      "acceptance_criteria": "Difference to the trial balance control total is zero at period close"
+    }
+  ],
+  "benchmarks": [
+    {
+      "benchmark_id": "B-001",
+      "decision": "Manage supplier spend concentration",
+      "question": "Which suppliers account for most spend?",
+      "kpi": "Spend by supplier",
+      "definition": "Sum of posted amounts by supplier, ranked",
+      "required_grain": "month",
+      "required_dimensions": [
+        "Date",
+        "Supplier"
+      ],
+      "threshold_or_action": "Top 10 suppliers reviewed",
+      "applicability": "UNCONFIRMED",
+      "applicability_note": null,
+      "provenance": "WEB_RESEARCH",
+      "source_tier": "common_management_reporting",
+      "source_reference": "https://example.invalid/spend-analysis-practice",
+      "checked_date": "2026-09-17",
+      "typical_owner_role": "Procurement lead"
+    },
+    {
+      "benchmark_id": "B-002",
+      "decision": "Manage working capital",
+      "question": "How long do we take to pay suppliers?",
+      "kpi": "Days payable outstanding",
+      "definition": "Average trade payables divided by cost of sales, multiplied by the days in the period",
+      "required_grain": "month",
+      "required_dimensions": [
+        "Date",
+        "Supplier"
+      ],
+      "threshold_or_action": null,
+      "applicability": "OUT_OF_SCOPE",
+      "applicability_note": "Outside the model's declared purpose (ledger spend against budget); it would need the payables subledger. Scoped out by the reviewer from section 1 of the source document.",
+      "provenance": "MODEL_KNOWLEDGE",
+      "source_tier": "common_management_reporting",
+      "source_reference": null,
+      "checked_date": null,
+      "typical_owner_role": "Financial Controller"
+    }
+  ]
+}

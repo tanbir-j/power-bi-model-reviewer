@@ -1,0 +1,44 @@
+{
+  "family": "PERF",
+  "name": "Performance and storage",
+  "tier": 2,
+  "ruleset_version": "2.0.0",
+  "rules": [
+    {
+      "id": "PERF-001",
+      "name": "Mixed storage modes",
+      "handler": "mixed_storage_modes",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Composite model guidance (power-bi/guidance/composite-model-guidance)",
+      "interpretation": "Composite models are valid. Review relationship types across modes and the query-cost implications."
+    },
+    {
+      "id": "PERF-002",
+      "name": "High-cardinality column in evidence",
+      "handler": "high_cardinality_column",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Data reduction techniques for Import modeling (power-bi/guidance/import-modeling-data-reduction)",
+      "interpretation": "From capture-pack statistics. Consider whether the column is needed, can be split, or can be reduced in precision."
+    },
+    {
+      "id": "PERF-003",
+      "name": "Calculated column on a fact table",
+      "handler": "calculated_column_on_fact",
+      "default_severity": "review",
+      "result_type": "CANDIDATE",
+      "authority": "Microsoft Learn: Data reduction techniques: prefer measures and source columns to calculated columns on large tables",
+      "interpretation": "Compresses worse than a source column and is evaluated at refresh. Fact role is derived; confirm row count."
+    },
+    {
+      "id": "PERF-004",
+      "name": "Bidirectional relationship on a high-cardinality column",
+      "handler": "bidirectional_high_cardinality",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Tabular Editor BPA: Avoid bi-directional relationships against high-cardinality columns",
+      "interpretation": "Requires capture-pack statistics; fires only when cardinality is in evidence."
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{"$schema":"https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/1.0.0/schema.json","name":"cardTotal",
+ "position":{"x":40,"y":40,"z":0,"width":300,"height":150,"tabOrder":0},
+ "visual":{"visualType":"card",
+  "query":{"queryState":{"Values":{"projections":[{"field":{"Measure":{"Expression":{"SourceRef":{"Entity":"FactGL"}},"Property":"Total Amount"}},"queryRef":"FactGL.Total Amount","nativeQueryRef":"Total Amount"}]}}},
+  "objects":{"labels":[{"properties":{"fontSize":{"expr":{"Literal":{"Value":"28D"}}}}}]},
+  "visualContainerObjects":{"title":[{"properties":{"show":{"expr":{"Literal":{"Value":"true"}}},"text":{"expr":{"Literal":{"Value":"'Total spend, YTD'"}}}}}],
+    "general":[{"properties":{"altText":{"expr":{"Literal":{"Value":"'Card showing total spend year to date'"}}}}}]}}}

@@ -1,0 +1,38 @@
+{
+  "family": "PQ",
+  "name": "Power Query and refresh",
+  "tier": 2,
+  "ruleset_version": "2.0.0",
+  "rules": [
+    {
+      "id": "PQ-001",
+      "name": "Table.Buffer in a query",
+      "handler": "query_feature",
+      "feature": "table_buffer",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Query folding guidance (power-query/query-folding-basics); Power Query M reference Table.Buffer",
+      "interpretation": "Stops folding for every downstream step and loads the table into memory. Occasionally necessary; usually not."
+    },
+    {
+      "id": "PQ-002",
+      "name": "Native query in a query",
+      "handler": "query_feature",
+      "feature": "native_query",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Query folding on native queries (power-query/native-query-folding)",
+      "interpretation": "Native SQL can fold with EnableFolding=true; otherwise everything after it runs in the mashup engine. Review with the DBA."
+    },
+    {
+      "id": "PQ-003",
+      "name": "Custom function in a query",
+      "handler": "query_feature",
+      "feature": "custom_function",
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Query folding guidance",
+      "interpretation": "Inventory only. Functions applied row by row usually break folding."
+    }
+  ]
+}

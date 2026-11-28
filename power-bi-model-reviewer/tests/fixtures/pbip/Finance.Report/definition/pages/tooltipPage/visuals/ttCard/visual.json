@@ -1,0 +1,3 @@
+{"$schema":"https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/1.0.0/schema.json","name":"ttCard",
+ "position":{"x":10,"y":10,"z":0,"width":200,"height":100},
+ "visual":{"visualType":"card","query":{"queryState":{"Values":{"projections":[{"field":{"Measure":{"Expression":{"SourceRef":{"Entity":"FactGL"}},"Property":"Line Count"}},"queryRef":"FactGL.Line Count"}]}}}}}

@@ -1,0 +1,3 @@
+// Capture pack 04 - relationships. Export as relationships.csv.
+EVALUATE
+INFO.VIEW.RELATIONSHIPS()

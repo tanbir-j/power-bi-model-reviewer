@@ -1,0 +1,8 @@
+[DIMENSION_NAME],[TABLE_ID],[TABLE_PARTITIONS_COUNT],[ROWS_COUNT]
+FactGL,FactGL (1),1,2450000
+FactGL,H$FactGL (1)$Amount (2),1,318000
+FactGL,H$FactGL (1)$JournalId (5),1,2450000
+FactGL,R$FactGL (1)$DateKey (2),1,2450000
+DimDate,DimDate (3),1,2557
+DimDate,H$DimDate (3)$Date (10),1,2557
+DimAccount,DimAccount (4),1,1200

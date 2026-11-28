@@ -1,0 +1,4 @@
+// Capture pack 05 - partitions (storage mode, source type, refreshed time). Export as partitions.csv.
+// Uses the id-based INFO function; the adapter maps TableID to table names via 01_tables.
+EVALUATE
+INFO.PARTITIONS()

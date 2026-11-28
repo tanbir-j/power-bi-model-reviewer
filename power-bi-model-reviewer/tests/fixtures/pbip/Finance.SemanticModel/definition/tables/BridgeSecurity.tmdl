@@ -1,0 +1,26 @@
+table BridgeSecurity
+	lineageTag: t-bridge
+	isHidden
+
+	column UserKey
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: UserKey
+		lineageTag: c-22
+
+	column AccountKey
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: AccountKey
+		lineageTag: c-23
+
+	partition BridgeSecurity = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(ServerName, DatabaseName),
+					B = Source{[Schema="sec",Item="UserAccount"]}[Data]
+				in
+					B

@@ -1,0 +1,54 @@
+/// Calendar table generated in DAX
+table DimDate
+	lineageTag: t-dimdate
+	dataCategory: Time
+
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: dd/mm/yyyy
+		lineageTag: c-10
+
+	column DateKey
+		dataType: int64
+		isHidden
+		lineageTag: c-11
+
+	column Year
+		dataType: int64
+		summarizeBy: none
+		lineageTag: c-12
+
+	column Month
+		dataType: string
+		sortByColumn: MonthNumber
+		lineageTag: c-13
+
+	column MonthNumber
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		lineageTag: c-14
+
+	hierarchy Calendar
+		lineageTag: h-1
+
+		level Year
+			lineageTag: l-1
+			column: Year
+
+		level Month
+			lineageTag: l-2
+			column: Month
+
+	partition DimDate = calculated
+		mode: import
+		source = ```
+				ADDCOLUMNS(
+					CALENDAR(DATE(2020,1,1), DATE(2026,12,31)),
+					"DateKey", YEAR([Date]) * 10000 + MONTH([Date]) * 100 + DAY([Date]),
+					"Year", YEAR([Date]),
+					"Month", FORMAT([Date], "mmm"),
+					"MonthNumber", MONTH([Date])
+				)
+				```

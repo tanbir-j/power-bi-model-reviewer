@@ -1,0 +1,10 @@
+{"$schema":"https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/1.0.0/schema.json","name":"budgetTable",
+ "position":{"x":660,"y":360,"z":4,"width":580,"height":320,"tabOrder":4},
+ "visual":{"visualType":"tableEx",
+  "query":{"queryState":{"Values":{"projections":[
+    {"field":{"Column":{"Expression":{"SourceRef":{"Entity":"DimAccount"}},"Property":"Account"}},"queryRef":"DimAccount.Account","nativeQueryRef":"Account"},
+    {"field":{"Aggregation":{"Expression":{"Column":{"Expression":{"SourceRef":{"Entity":"FactBudget"}},"Property":"Budget"}},"Function":0}},"queryRef":"Sum(FactBudget.Budget)","nativeQueryRef":"Sum of Budget"},
+    {"field":{"Measure":{"Expression":{"SourceRef":{"Entity":"FactGL"}},"Property":"Variance vs Budget"}},"queryRef":"FactGL.Variance vs Budget","nativeQueryRef":"Variance vs Budget"},
+    {"field":{"Measure":{"Expression":{"SourceRef":{"Entity":"FactGL"}},"Property":"Does Not Exist"}},"queryRef":"FactGL.Does Not Exist","nativeQueryRef":"Does Not Exist"}]}}},
+  "visualContainerObjects":{"title":[{"properties":{"show":{"expr":{"Literal":{"Value":"true"}}},"text":{"expr":{"Literal":{"Value":"'Budget vs actual by account'"}}}}}]}},
+ "filterConfig":{"filters":[{"name":"vf1","field":{"Measure":{"Expression":{"SourceRef":{"Entity":"FactGL"}},"Property":"Total Amount"}},"type":"Advanced"}]}}

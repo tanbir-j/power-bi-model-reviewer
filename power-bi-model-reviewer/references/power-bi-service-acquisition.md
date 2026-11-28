@@ -1,18 +1,30 @@
 # Power BI Service acquisition
 
-Treat Power BI Service as a first-class source when PBIX, PBIT or PBIP is unavailable.
+## Default posture
 
-Preferred evidence order:
+Prefer client-run capture into a sanitised local review pack. Do not hold tenant credentials merely to make the review convenient.
 
-1. Sanitised semantic-model definition in TMDL or TMSL.
-2. Sanitised report definition in PBIR or legacy JSON.
-3. Tabular Editor BPA and XMLA/DMV extracts.
-4. Data-source, refresh, gateway and lineage metadata.
-5. Rendered-report screenshots or PDF.
-6. Browser-only observation as a degraded fallback.
+## Potential evidence producers
 
-Use read-only Microsoft Fabric/Power BI APIs, XMLA, Tabular Editor, DAX Studio, PowerShell or an approved connector to create a local review pack. Never retrieve credential values.
+Depending on licensing, tenant settings and approved permissions, evidence may come from:
 
-Important: Power Query expressions embedded in model definitions may contain hard-coded secrets. Extract locally, scan immediately, redact before AI analysis, and rotate any exposed credential.
+- semantic-model definitions in TMDL/TMSL form;
+- report definitions/PBIR;
+- XMLA/TOM metadata;
+- Tabular Editor BPA;
+- DAX Studio/VPAX/DMV outputs;
+- Performance Analyzer;
+- refresh/gateway/source metadata;
+- approved browser screenshots.
 
-A browser-only review may assess visible pages, navigation and interactions, but must not claim complete Power Query, relationship, hierarchy or DAX coverage.
+## Permission caution
+
+Do not describe an operation as read-only merely because its purpose is analysis. Some Microsoft metadata APIs/functions can require permissions that include write capability, and some diagnostic tools can perform side effects such as cache clearing. Record:
+
+- permission scope;
+- operation invoked;
+- whether the operation mutates state or has runtime side effects;
+- tool/version;
+- client approval.
+
+Direct connections are optional adapters, not prerequisites for the reviewer.

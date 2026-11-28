@@ -1,0 +1,4 @@
+[Relationship],[FromTable],[FromColumn],[ToTable],[ToColumn],[IsActive],[CrossFilteringBehavior],[FromCardinality],[ToCardinality],[SecurityFilteringBehavior]
+'FactGL'[DateKey] -> 'DimDate'[DateKey],FactGL,DateKey,DimDate,DateKey,True,BothDirections,Many,One,OneDirection
+'FactGL'[PostingDateKey] -> 'DimDate'[DateKey],FactGL,PostingDateKey,DimDate,DateKey,False,OneDirection,Many,One,OneDirection
+'ArchivedNotes'[AccountKey] -> 'DimAccount'[AccountKey],ArchivedNotes,AccountKey,DimAccount,AccountKey,True,OneDirection,Many,One,OneDirection

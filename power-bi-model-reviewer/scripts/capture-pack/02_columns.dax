@@ -1,0 +1,3 @@
+// Capture pack 02 - columns. Export as columns.csv.
+EVALUATE
+INFO.VIEW.COLUMNS()

@@ -1,0 +1,3 @@
+[Name],[Description],[Table],[Expression],[FormatString],[DisplayFolder],[IsHidden]
+Total Amount,Sum of signed ledger amount in GBP,FactGL,SUM(FactGL[Amount]),"#,0",Finance\Base,False
+Orphan Measure,,ArchivedNotes,COUNTROWS(ArchivedNotes),,,False

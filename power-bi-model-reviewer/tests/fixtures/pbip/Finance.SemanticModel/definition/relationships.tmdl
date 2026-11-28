@@ -1,0 +1,34 @@
+relationship 1a2b3c4d-0000-0000-0000-000000000001
+	crossFilteringBehavior: bothDirections
+	fromColumn: FactGL.DateKey
+	toColumn: DimDate.DateKey
+
+relationship 1a2b3c4d-0000-0000-0000-000000000002
+	isActive: false
+	fromColumn: FactGL.PostingDateKey
+	toColumn: DimDate.DateKey
+
+relationship 1a2b3c4d-0000-0000-0000-000000000003
+	fromColumn: FactGL.AccountKey
+	toColumn: DimAccount.AccountKey
+
+relationship 1a2b3c4d-0000-0000-0000-000000000004
+	fromColumn: FactBudget.DateKey
+	toColumn: DimDate.DateKey
+
+relationship 1a2b3c4d-0000-0000-0000-000000000005
+	fromColumn: FactBudget.AccountKey
+	toColumn: DimAccount.AccountKey
+
+relationship 1a2b3c4d-0000-0000-0000-000000000006
+	crossFilteringBehavior: bothDirections
+	securityFilteringBehavior: bothDirections
+	fromColumn: BridgeSecurity.UserKey
+	toColumn: DimUser.UserKey
+
+relationship 1a2b3c4d-0000-0000-0000-000000000007
+	fromCardinality: many
+	toCardinality: many
+	crossFilteringBehavior: bothDirections
+	fromColumn: BridgeSecurity.AccountKey
+	toColumn: DimAccount.AccountKey

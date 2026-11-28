@@ -1,0 +1,31 @@
+table 'Time Intelligence'
+	lineageTag: t-ti
+
+	calculationGroup
+		precedence: 1
+
+		calculationItem Current = SELECTEDMEASURE()
+
+		calculationItem YTD = CALCULATE(SELECTEDMEASURE(), DATESYTD(DimDate[Date]))
+
+		calculationItem PY = ```
+				CALCULATE(
+					SELECTEDMEASURE(),
+					SAMEPERIODLASTYEAR(DimDate[Date])
+				)
+				```
+
+	column 'Time Calculation'
+		dataType: string
+		sourceColumn: Name
+		sortByColumn: Ordinal
+		lineageTag: c-24
+
+	column Ordinal
+		dataType: int64
+		isHidden
+		sourceColumn: Ordinal
+		lineageTag: c-25
+
+	partition 'Time Intelligence' = calculationGroup
+		mode: import

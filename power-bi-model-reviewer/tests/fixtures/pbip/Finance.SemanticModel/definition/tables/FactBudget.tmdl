@@ -1,0 +1,36 @@
+table FactBudget
+	lineageTag: t-factbudget
+
+	measure 'Budget Amount' = SUM(FactBudget[Budget])
+		formatString: #,0
+		displayFolder: Finance\Base
+		lineageTag: m-8
+
+	column DateKey
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: DateKey
+		lineageTag: c-7
+
+	column AccountKey
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: AccountKey
+		lineageTag: c-8
+
+	column Budget
+		dataType: decimal
+		summarizeBy: sum
+		sourceColumn: Budget
+		lineageTag: c-9
+
+	partition FactBudget = m
+		mode: directQuery
+		source =
+				let
+					Source = Excel.Workbook(SharePoint.Files("https://contoso.sharepoint.com/sites/finance", [ApiVersion = 15]), null, true),
+					Budget = Source{[Item="Budget",Kind="Table"]}[Data]
+				in
+					Budget

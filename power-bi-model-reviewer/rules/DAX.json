@@ -1,0 +1,62 @@
+{
+  "family": "DAX",
+  "name": "DAX correctness and style",
+  "tier": 1,
+  "ruleset_version": "2.0.0",
+  "rules": [
+    {
+      "id": "DAX-001",
+      "name": "Exact duplicate measure expression",
+      "handler": "duplicate_measure_expression",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Tabular Editor BPA: Avoid duplicate measures",
+      "interpretation": "Two names for one calculation. Decide which is canonical; the other is a rename map entry or a retirement."
+    },
+    {
+      "id": "DAX-002",
+      "name": "Error-swallowing function in a measure",
+      "handler": "measure_iferror",
+      "default_severity": "review",
+      "result_type": "CANDIDATE",
+      "authority": "Tabular Editor BPA: Avoid using IFERROR function; Microsoft Learn: DAX DIVIDE function guidance (dax/best-practices/dax-divide-function-operator)",
+      "interpretation": "IFERROR hides data problems and blocks query optimisation. Usually replaceable by DIVIDE or an explicit test."
+    },
+    {
+      "id": "DAX-003",
+      "name": "BLANK converted to a value",
+      "handler": "blank_to_value",
+      "default_severity": "review",
+      "result_type": "CANDIDATE",
+      "authority": "Microsoft Learn: DAX: Avoid converting BLANKs to values (dax/best-practices/dax-avoid-converting-blank)",
+      "interpretation": "Turns sparse results into dense ones, slows visuals and can misstate averages. Confirm the display reason is worth the cost."
+    },
+    {
+      "id": "DAX-004",
+      "name": "Unresolved object reference in an expression",
+      "handler": "unresolved_dax_reference",
+      "default_severity": "high",
+      "result_type": "OBSERVED",
+      "authority": "Evidence core dependency resolution",
+      "interpretation": "The referenced measure or column is not in the supplied definition. Either the pack is incomplete or the expression is broken."
+    },
+    {
+      "id": "DAX-005",
+      "name": "Division operator where DIVIDE is expected",
+      "handler": "division_operator",
+      "default_severity": "info",
+      "result_type": "CANDIDATE",
+      "authority": "Microsoft Learn: DAX: Use the DIVIDE function (dax/best-practices/dax-divide-function-operator)",
+      "interpretation": "The slash operator raises an error on divide by zero unless guarded. DIVIDE handles it and optimises better."
+    },
+    {
+      "id": "DAX-006",
+      "name": "FILTER over a whole table as a CALCULATE filter argument",
+      "handler": "filter_whole_table",
+      "default_severity": "review",
+      "result_type": "CANDIDATE",
+      "authority": "Microsoft Learn: DAX: Avoid using FILTER as a filter argument (dax/best-practices/dax-avoid-avoid-filter-as-filter-argument)",
+      "interpretation": "Pattern detection from text. A column-level filter or KEEPFILTERS is usually faster; confirm the filter semantics first."
+    }
+  ]
+}

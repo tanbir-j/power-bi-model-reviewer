@@ -1,6 +1,12 @@
 # Power BI Model Reviewer
 
-A cross-platform skill for GPT and Claude that documents, critiques and improves Power BI solutions from project artefacts or sanitised Power BI Service extracts.
+A cross-platform skill for GPT and Claude that reviews Power BI semantic models and reports from sanitised project artefacts and a capture pack the client runs in Power BI Desktop. It is read-only and evidence-led: every statement carries its evidence basis, and nothing is reported as passed, scanned or reconciled without a test that ran.
+
+Three jobs from one evidence core:
+
+- `check`: is the model built well, will it work, what should be fixed.
+- `understand`: for an inherited model. What it is, what can be trusted, what breaks if it is changed, what is missing.
+- `target-design`: the target model design, as a separate commission after `understand`. It designs and does not build.
 
 ## Security warning
 
@@ -10,14 +16,16 @@ Use only in an organisation-approved commercial AI environment. Do not treat inc
 
 ## What it reviews
 
-- Data sources and refresh dependencies
-- Power Query scripts and query dependencies
-- Data model structure, grain and relationships
-- Bidirectional, many-to-many and ambiguous filter paths
+- Data sources, Power Query lineage and refresh smells
+- Model structure: bus matrix, shape, grain, relationships and ambiguous filter paths
 - Dimensions, hierarchies and date roles
-- Semantic layer and DAX measures
-- Report pages, visuals and decision coverage
-- Domain-specific dashboard coverage and target-state improvements
+- Semantic layer and DAX measures, with dependencies
+- Naming and navigation, with a rename map and blast radius
+- Governance and quality smells read from metadata
+- Report pages, visuals, bindings and design
+- Handover: trust ladder, dead objects, change impact
+- Decision coverage against supplied requirements or a researched benchmark, with provenance on every row
+- Model Health Passport: condition statuses per element, no score
 
 ## Repository structure
 
@@ -26,7 +34,11 @@ power-bi-model-reviewer/
 ├── SKILL.md
 ├── agents/
 ├── references/
-└── scripts/
+├── rules/
+├── schemas/
+├── scripts/
+├── templates/
+└── tests/
 skill.zip
 ```
 
@@ -34,10 +46,10 @@ skill.zip
 
 ## Supported evidence routes
 
-1. PBIP, TMDL, PBIR or BIM artefacts
-2. Sanitised Power BI Service definitions and metadata
-3. Tabular Editor BPA, XMLA, DMV or Performance Analyzer outputs
-4. Browser-only evidence as a declared lower-confidence fallback
+1. Capture pack: DAX `INFO` queries and generated tests run by the client in Power BI Desktop. Preferred for semantic-model metadata, cardinality, storage and executable tests.
+2. PBIP, TMDL, PBIR or BIM artefacts. Preferred for definition-level lineage, Power Query analysis and report structure.
+3. Exports from other tools (Best Practice Analyzer, PBI Inspector, VertiPaq Analyzer, DAX Studio, Semantic Link Labs), registered with provenance.
+4. Rendered screenshots or PDF as presentation evidence only.
 
 PBIX and PBIT files are not required. Claude should normally consume sanitised TMDL, PBIR, JSON, CSV and rendered evidence rather than a PBIX file.
 
@@ -45,7 +57,7 @@ PBIX and PBIT files are not required. Claude should normally consume sanitised T
 
 ### ChatGPT
 
-Upload `skill.zip` through the Skills interface.
+Upload `skill.zip` through the Skills interface. The skill is explicit-invocation only: summon it with `$power-bi-model-reviewer`. It does not start on its own when a conversation mentions Power BI. To change that, set `policy.allow_implicit_invocation` to `true` in `agents/openai.yaml` and repackage.
 
 ### Claude
 
@@ -55,8 +67,8 @@ Add the `power-bi-model-reviewer` folder to the approved working directory or sk
 
 1. Create a feature branch.
 2. Edit files inside `power-bi-model-reviewer/`.
-3. Run the secret scanner against test inputs.
-4. Validate the skill.
+3. Run the regression suite: `python3 power-bi-model-reviewer/tests/run_regression.py`. Every case must pass.
+4. Validate the skill packaging (frontmatter is `name` and `description` only).
 5. Repackage it as `skill.zip`.
 6. Submit a pull request describing the change and test evidence.
 
@@ -64,4 +76,4 @@ Do not commit client Power BI extracts, screenshots, data, credentials or genera
 
 ## Status
 
-Enhancement-stage private pilot; the current focus is broader documentation, semantic-model critique, domain benchmarking and GPT/Claude portability.
+Version 0.4.0. The pipeline passes its regression suite on synthetic fixtures and has not yet been run on a client model; expect the first real runs to surface TMDL constructs and report patterns the fixtures do not cover.

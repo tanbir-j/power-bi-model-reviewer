@@ -1,0 +1,5 @@
+// Capture pack 07 - VertiPaq storage tables. Export as storage_tables.csv.
+// ROWS_COUNT on ordinary tables gives row counts; rows whose TABLE_ID starts with H$ are attribute
+// hierarchies and their ROWS_COUNT is the column's cardinality. Import mode only; DirectQuery tables return nothing.
+EVALUATE
+INFO.STORAGETABLES()

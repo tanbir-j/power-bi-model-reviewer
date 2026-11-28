@@ -1,0 +1,1249 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "power-bi-model-reviewer/evidence-core/2.0.0",
+  "title": "Evidence core",
+  "type": "object",
+  "required": [
+    "core_version",
+    "intake",
+    "models",
+    "adapters",
+    "diagnostics",
+    "sources",
+    "queries",
+    "tables",
+    "columns",
+    "relationships",
+    "hierarchies",
+    "measures",
+    "calculated_columns",
+    "calculated_tables",
+    "calculation_groups",
+    "roles",
+    "partitions",
+    "report_pages",
+    "report_visuals",
+    "report_bindings",
+    "report_filters",
+    "report_bookmarks",
+    "report_themes",
+    "runtime_evidence",
+    "external_findings",
+    "filter_analysis",
+    "summary"
+  ],
+  "properties": {
+    "core_version": {
+      "type": "string"
+    },
+    "builder_version": {
+      "type": "string"
+    },
+    "created_at_utc": {
+      "type": "string"
+    },
+    "intake": {
+      "type": "object",
+      "properties": {
+        "manifest": {
+          "type": "string"
+        },
+        "inputs_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "counts": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "excluded_by_policy": {
+          "type": "array"
+        }
+      }
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "format"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "tmdl",
+              "tmsl",
+              "capture-pack",
+              "m-text"
+            ]
+          },
+          "compatibility_level": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "definition_sha256": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "reports": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "definition_sha256": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "adapters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "adapter",
+          "coverage_status"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "adapter": {
+            "type": "string"
+          },
+          "coverage_status": {
+            "type": "string",
+            "enum": [
+              "FULL_BY_ADAPTER",
+              "PARTIAL",
+              "RAW_TEXT_ONLY",
+              "UNKNOWN"
+            ]
+          }
+        }
+      }
+    },
+    "diagnostics": {
+      "type": "array"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "basis",
+          "evidence",
+          "connector"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "DERIVED",
+              "INFERRED",
+              "PROPOSED",
+              "VALIDATED"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "connector": {
+            "type": "string"
+          },
+          "first_argument": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "argument_is_parameter": {
+            "type": "boolean"
+          },
+          "used_by_query_ids": {
+            "type": "array"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "queries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "basis",
+          "evidence",
+          "name",
+          "kind",
+          "language"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "DERIVED",
+              "INFERRED",
+              "PROPOSED",
+              "VALIDATED"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "parameter",
+              "shared_expression",
+              "partition_source",
+              "loose_query"
+            ]
+          },
+          "language": {
+            "type": "string"
+          },
+          "expression": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "features": {
+            "type": "array"
+          },
+          "referenced_query_ids": {
+            "type": "array"
+          },
+          "destination_table_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "tables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "basis",
+          "evidence",
+          "name",
+          "model_id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "DERIVED",
+              "INFERRED",
+              "PROPOSED",
+              "VALIDATED"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "model_id": {
+            "type": "string"
+          },
+          "is_hidden": {
+            "type": "boolean"
+          },
+          "data_category": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type_hint": {
+            "type": "object"
+          },
+          "role_by_topology": {
+            "type": "object"
+          },
+          "statistics": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "columns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "basis",
+          "evidence",
+          "name",
+          "table_id",
+          "table"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "DERIVED",
+              "INFERRED",
+              "PROPOSED",
+              "VALIDATED"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "table_id": {
+            "type": "string"
+          },
+          "table": {
+            "type": "string"
+          },
+          "data_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_hidden": {
+            "type": "boolean"
+          },
+          "is_key": {
+            "type": "boolean"
+          },
+          "summarize_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expression": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "statistics": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "relationships": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "basis",
+          "evidence",
+          "name",
+          "from_table",
+          "from_column",
+          "to_table",
+          "to_column",
+          "resolution"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "DERIVED",
+              "INFERRED",
+              "PROPOSED",
+              "VALIDATED"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "from_table": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_column": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to_table": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to_column": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_table_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to_table_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_cardinality": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to_cardinality": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cross_filtering_behavior": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "security_filtering_behavior": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "RESOLVED",
+              "UNRESOLVED"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "hierarchies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "basis",
+          "evidence",
+          "name",
+          "table_id",
+          "levels",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "DERIVED",
+              "INFERRED",
+              "PROPOSED",
+              "VALIDATED"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "table_id": {
+            "type": "string"
+          },
+          "levels": {
+            "type": "array"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "EXPLICIT",
+              "INFERRED",
+              "PROPOSED"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "measures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "basis",
+          "evidence",
+          "name",
+          "model_id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "DERIVED",
+              "INFERRED",
+              "PROPOSED",
+              "VALIDATED"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "model_id": {
+            "type": "string"
+          },
+          "table_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expression": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format_string": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display_folder": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "measure_dependencies": {
+            "type": "array"
+          },
+          "column_dependencies": {
+            "type": "array"
+          },
+          "table_dependencies": {
+            "type": "array"
+          },
+          "unresolved_references": {
+            "type": "array"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "calculated_columns": {
+      "type": "array"
+    },
+    "calculated_tables": {
+      "type": "array"
+    },
+    "calculation_groups": {
+      "type": "array"
+    },
+    "roles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "basis",
+          "evidence",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "DERIVED",
+              "INFERRED",
+              "PROPOSED",
+              "VALIDATED"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "model_permission": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "table_permissions": {
+            "type": "array"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "partitions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "basis",
+          "evidence",
+          "table_id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "DERIVED",
+              "INFERRED",
+              "PROPOSED",
+              "VALIDATED"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "table_id": {
+            "type": "string"
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "report_pages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "basis",
+          "evidence",
+          "name",
+          "report_id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "DERIVED",
+              "INFERRED",
+              "PROPOSED",
+              "VALIDATED"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "report_id": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "page_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visual_count": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "report_visuals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "basis",
+          "evidence",
+          "name",
+          "report_id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "DERIVED",
+              "INFERRED",
+              "PROPOSED",
+              "VALIDATED"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "report_id": {
+            "type": "string"
+          },
+          "page_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visual_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "position": {
+            "type": "object"
+          },
+          "formatting": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "report_bindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "basis",
+          "evidence",
+          "visual_id",
+          "role",
+          "kind",
+          "resolution"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "DERIVED",
+              "INFERRED",
+              "PROPOSED",
+              "VALIDATED"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "visual_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "entity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "property": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_object_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "RESOLVED",
+              "UNRESOLVED",
+              "NOT_APPLICABLE"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "report_filters": {
+      "type": "array"
+    },
+    "report_bookmarks": {
+      "type": "array"
+    },
+    "report_themes": {
+      "type": "array"
+    },
+    "runtime_evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "basis",
+          "evidence",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "DERIVED",
+              "INFERRED",
+              "PROPOSED",
+              "VALIDATED"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "locator": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "kind": {
+            "type": "string"
+          },
+          "test_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {},
+          "expected": {},
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tool": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "external_findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "tool"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "interpreted": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "requirements": {
+      "type": "array"
+    },
+    "control_evidence": {
+      "type": "array"
+    },
+    "source_capabilities": {
+      "type": "array"
+    },
+    "filter_analysis": {
+      "type": "object",
+      "required": [
+        "basis",
+        "directed_cycle",
+        "ambiguous_pairs"
+      ],
+      "properties": {
+        "directed_cycle": {
+          "type": "boolean"
+        },
+        "ambiguous_pairs": {
+          "type": "array"
+        }
+      }
+    },
+    "summary": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": true
+}
