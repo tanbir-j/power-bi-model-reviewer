@@ -18,14 +18,14 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collections import Counter
-from render_check_report import build_check, load, names, performance_baseline  # noqa: E402
+from render_check_report import build_check, focus_block, load, names, performance_baseline  # noqa: E402
 
 
 def demote(md_text, title_line):
     return md_text.replace(title_line, '').replace('\n## ', '\n### ').strip()
 
 
-def section_executive(core, checks, hand, cov, lad, pp, bm, findings):
+def section_executive(core, checks, hand, cov, lad, pp, bm, findings, focus=None):
     """One page a finance director can read in five minutes. Every line is derived from the sections that
     follow; the reviewer adds the judgement and confirms the proposed disposition."""
     results = checks.get('results', [])
@@ -96,6 +96,18 @@ def section_executive(core, checks, hand, cov, lad, pp, bm, findings):
         md.append('**Missing for the decisions.** ' + '. '.join(parts) + '.\n')
     else:
         md.append('**Missing for the decisions.** No requirements were supplied, so nothing is said here about whether the model serves the decisions it should.\n')
+    # report
+    if focus and focus.get('status') == 'OK':
+        vis = [p for p in focus['pages'] if not p['hidden']]
+        served = [p for p in vis if p['serves']]
+        first = [f"{f['visual']} on {f['page']}" for f in focus['focus']]
+        parts = []
+        if cov:
+            parts.append(f"{len(served)} of {len(vis)} visible page(s) carry a measure matched to a stated requirement")
+        if first:
+            parts.append('look first at ' + ', '.join(first) + ' (sketched in section 6)')
+        if parts:
+            md.append('**Report.** ' + '; '.join(parts)[0].upper() + '; '.join(parts)[1:] + '. The sketches are pointers, not a redesign.\n')
     # next step
     if lad:
         nxt = [f"{('DAX' if k == 'dax' else k.capitalize())}: {v['next']}" for k, v in lad['ladders'].items() if v.get('next')]
@@ -257,6 +269,7 @@ def main():
     ap.add_argument('--ladders')
     ap.add_argument('--passport')
     ap.add_argument('--diff')
+    ap.add_argument('--focus', help='directory from build_visual_focus.py')
     ap.add_argument('--posture', default='client-engagement')
     args = ap.parse_args()
     core = load(args.core)
@@ -272,7 +285,8 @@ def main():
     diff_md = (Path(args.diff) / 'diff.md').read_text(encoding='utf-8') if args.diff and (Path(args.diff) / 'diff.md').exists() else None
     pp = load(Path(args.passport) / 'passport.json') if args.passport else None
     bm = load(Path(args.maps) / 'bus-matrix.json') if args.maps else None
-    blocks = build_check(core, checks, hand, bus_md, findings, diff_md, args.posture, job='understand')
+    focus = load(Path(args.focus) / 'visual-focus.json') if args.focus else None
+    blocks = build_check(core, checks, hand, bus_md, findings, diff_md, args.posture, job='understand', focus_md=focus_block(args.focus, args.out))
     # relocate the diff block after the Passport
     diff_block = next((b for b in blocks if b.startswith('\n## Since the previous review')), None)
     if diff_block:
@@ -287,7 +301,7 @@ def main():
         insert.append(diff_block)
     i = blocks.index('__INSERT_UNDERSTAND__')
     md = blocks[:i] + insert + blocks[i + 1:]
-    md = md[:1] + section_executive(core, checks, hand, cov, lad, pp, bm, findings) + md[1:]
+    md = md[:1] + section_executive(core, checks, hand, cov, lad, pp, bm, findings, focus) + md[1:]
     Path(args.out).write_text('\n'.join(md) + '\n', encoding='utf-8')
     print(json.dumps({'output': args.out, 'sections': sum(1 for l in md if l.lstrip().startswith('## ')), 'gaps': sum(1 for b in insert for l in b.splitlines() if l.startswith('| R-') or l.startswith('| B-') or l.startswith('| TRUST'))}))
 

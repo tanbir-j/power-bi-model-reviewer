@@ -48,10 +48,14 @@ Six client requirements extracted from a notional information strategy document,
 - Families: a copy of the PBIP fixture with FactGL cloned as FactGL_B and three budget measures that differ only by an account name. MOD-008 and DAX-007 must each fire once, and the check report must then ask for a performance baseline.
 - Change of ownership: the example requirements with a private equity context and four added requirements for the sponsor and the lender. Adjusted EBITDA and leverage must read as needing sourcing (cost postings, payroll, debt facility) although their dimensions exist; cost postings must rank first because it unlocks two requirements; with `required_data` removed, EBITDA must read as buildable, which is the trap the field closes.
 
+## Visual focus
+
+Against the PBIP fixture, with the example requirements: two sketches, the trend line first (cut axis, background, border, explicit red, no title) and the pie second. The table, the card and the slicer are not sketched, and the hidden tooltip page is left out. Proposed titles are "Amount YTD and Amount PY by Month" and "Total Amount by Account Name". Management Overview serves R-001, R-002 and R-004. The limit of three holds whatever `--limit` is given, and a model with no report returns `NO_REPORT`.
+
 ## Previous version (built by the suite)
 
 The diff case derives a plausible earlier version of the PBIP fixture: single-direction date relationship, no Amount PY measure, Variance % named Variance Pct, trend axis at zero. The diff must report one added measure, one probable rename, one relationship change, one visual formatting change, ambiguous pairs 0 -> 3, and a rule delta of new REL-001, three REL-005 and REP-002 with REP-008 resolved, with the rename absorbed rather than shown as new and resolved DAX findings.
 
 ## Running
 
-`python3 tests/run_regression.py` runs intake cases (policy exclusions, four secret shapes, symlink, zip, incomplete, empty, missing), the core assertions above, capture merge, test generation, maps including an unresolved-relationship case, rules with expected counts, the .bim and legacy fixtures, and validator positive and negative cases. 46 cases; all must pass before the scripts are used on a client file.
+`python3 tests/run_regression.py` runs intake cases (policy exclusions, four secret shapes, symlink, zip, incomplete, empty, missing), the core assertions above, capture merge, test generation, maps including an unresolved-relationship case, rules with expected counts, the .bim and legacy fixtures, and validator positive and negative cases. 47 cases; all must pass before the scripts are used on a client file.

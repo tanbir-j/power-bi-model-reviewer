@@ -132,7 +132,7 @@ Apply `references/governance-and-quality-smells.md`. Metadata carries governance
 
 ### 8. Report design
 
-Apply `references/report-design.md`. REP rules run on PBIR structure: visual types as candidates, visuals per page, overlap and alignment, auto-generated titles, axes not at zero, decluttering properties, slicer count and placement, hidden pages, tooltip and drillthrough wiring, alt text, font floors, palette size and WCAG contrast from the theme. Commentary then follows the page classification from `references/report-and-domain.md`: Few's dashboard principles for operational, management, control and diagnostic pages; Knaflic's explanatory principles for executive and commentary pages. Commentary is anchored to visual IDs, cites the principle, is `INFERRED` from structure or `OBSERVED` from a render, and stops short of redesign. Where a judgement needs the picture, the falsifier is "supply a render of this page".
+Apply `references/report-design.md`. REP rules run on PBIR structure: visual types as candidates, visuals per page, overlap and alignment, auto-generated titles, axes not at zero, decluttering properties, slicer count and placement, hidden pages, tooltip and drillthrough wiring, alt text, font floors, palette size and WCAG contrast from the theme. Commentary then follows the page classification from `references/report-and-domain.md`: Few's dashboard principles for operational, management, control and diagnostic pages; Knaflic's explanatory principles for executive and commentary pages. Commentary is anchored to visual IDs, cites the principle, is `INFERRED` from structure or `OBSERVED` from a render, and stops short of redesign. A title is judged on whether it tells the reader what they are looking at (measure, breakdown, unit and period), not on whether it states a conclusion: a title in a live report is static and the data is not. `scripts/build_visual_focus.py <core> <checks> <dir> [--coverage <dir>]` then says what each page is for, from the requirements its measures serve, and sketches up to three visuals before and after with placeholder shapes. The sketches show where to look first. They are `PROPOSED`, contain no client data, and are not a redesign. Pass the directory to either renderer with `--focus`. Where a judgement needs the picture, the falsifier is "supply a render of this page".
 
 ### 9. Handover pack [U]
 
@@ -170,6 +170,7 @@ Apply `references/target-design.md`. `scripts/build_target_design.py <core> <han
 | Naming and navigation assessment with rename map | yes | yes | yes |
 | Governance and quality smells | yes | yes | yes |
 | Report inventory and design commentary | yes | yes | yes |
+| What each page is for, and up to three before-and-after focus sketches | yes | yes | yes |
 | Art of the possible: next rung per ladder | yes | yes | yes |
 | Re-run diff against a previous core of the same model | yes | yes | yes |
 | Handover narrative, glossary, trust ladder, dead objects, change impact | | yes | yes |
@@ -219,7 +220,7 @@ Use this order in every job; omit sections the job does not include. Lead each s
 3. Findings by tier, each with its citation, falsifier and status
 4. Naming and navigation
 5. Governance and quality smells
-6. Report design
+6. Report design, with what each page is for and up to three focus sketches
 7. Next rung on each ladder
 8. [U] Handover: narrative, glossary, trust ladder, dead objects, change impact
 9. [U] Benchmark and coverage, with provenance
@@ -250,4 +251,4 @@ Read only the relevant adapter: `references/runtime-claude.md`, `references/runt
 - A structural candidate is not a demonstrated numerical error.
 - A proposed definition, glossary entry or KPI is not owner-approved unless evidence says so.
 - A benchmark is a starting point and a question until the client confirms it applies. The client's own requirements always take precedence over it.
-- Automatic remediation, deployment and redesign are outside every job, including `target-design`.
+- Automatic remediation, deployment and redesign are outside every job, including `target-design`. The three focus sketches are pointers drawn with placeholder shapes, not a redesign.

@@ -793,6 +793,65 @@ def t_understand():
     assert '### Architecture ladder' in md and '| Evidence coverage | SUPPORTED |' in md
 
 
+@case('visual focus: page purpose from coverage, at most three sketches, descriptive titles, placeholder shapes only, both renderers')
+def t_visual_focus():
+    import xml.etree.ElementTree as ET
+    out = TMP / 'focus'
+    r = run(S / 'build_visual_focus.py', CORE, CHECKS, out, '--coverage', TMP / 'coverage', '--limit', '9')
+    assert r.returncode == 0, r.stderr
+    d = load(out / 'visual-focus.json')
+    assert d['status'] == 'OK' and d['basis'] == 'PROPOSED' and d['limit'] == 3 and len(d['focus']) == 2, (d['status'], d['limit'], len(d['focus']))
+    a, b = d['focus']
+    assert (a['visual'], a['visual_type'], b['visual'], b['visual_type']) == ('trendLine', 'lineChart', 'acctBar', 'pieChart'), (a['visual'], b['visual'])
+    assert a['before']['value_axis_start'] == 500000 and a['after']['value_axis_start'] == 0 and a['before']['background'] and not a['after']['background']
+    assert a['after']['title'] == 'Amount YTD and Amount PY by Month' and a['after']['title_is_proposed'] and b['after']['title'] == 'Total Amount by Account Name', (a['after']['title'], b['after']['title'])
+    assert b['after']['type'] == 'sorted bar' and {'REP-001', 'REP-004'} <= {c['rule_id'] for c in b['changes']} and {'REP-002', 'REP-003', 'REP-006'} <= {c['rule_id'] for c in a['changes']}
+    assert any(c['rule_id'] == 'REP-007' and not c['drawn'] for c in a['changes'])
+    pages = {p['page']: p for p in d['pages']}
+    assert {s['ref'] for s in pages['Management Overview']['serves']} == {'R-001', 'R-002', 'R-004'} and pages['Management Overview']['audiences'] == ['management']
+    assert pages['Account tooltip']['hidden'] and not pages['Account tooltip']['serves'] and 'Hidden supporting page' in pages['Account tooltip']['remark']
+    assert not any(f['page'] == 'Account tooltip' for f in d['focus'])
+    for f in d['focus']:
+        svg = (out / f['sketch']).read_text(encoding='utf-8')
+        ET.fromstring(svg)
+        assert 'no client data' in svg and 'not a Power BI render' in svg and 'BEFORE' in svg and 'AFTER' in svg
+    assert not (out / 'focus-3.svg').exists()
+    assert '#FF0000' in (out / 'focus-1.svg').read_text(encoding='utf-8') and '500,000' in (out / 'focus-1.svg').read_text(encoding='utf-8')
+    md = (out / 'visual-focus.md').read_text(encoding='utf-8')
+    assert 'does not state a conclusion' in md and '| Management Overview | 4 |' in md and 'Not sketched:' in md
+    # without requirements nothing is said about purpose; with no report there is nothing to sketch
+    run(S / 'build_visual_focus.py', CORE, CHECKS, TMP / 'focus-noreq')
+    assert all('not assessed' in p['remark'] for p in load(TMP / 'focus-noreq' / 'visual-focus.json')['pages'])
+    core_nr = load(CORE)
+    for k in ('reports', 'report_pages', 'report_visuals', 'report_bindings', 'report_filters', 'report_bookmarks', 'report_themes'):
+        core_nr[k] = []
+    (TMP / 'core-noreport.json').write_text(json.dumps(core_nr), encoding='utf-8')
+    run(S / 'build_visual_focus.py', TMP / 'core-noreport.json', CHECKS, TMP / 'focus-noreport')
+    nr = load(TMP / 'focus-noreport' / 'visual-focus.json')
+    assert nr['status'] == 'NO_REPORT' and not nr['focus'] and not list((TMP / 'focus-noreport').glob('*.svg'))
+    # both renderers
+    hand = TMP / 'handover'
+    if not (hand / 'handover.json').exists():
+        run(S / 'derive_handover.py', CORE, hand)
+    rep = TMP / 'reports' / 'check-focus.md'
+    rep.parent.mkdir(exist_ok=True)
+    run(S / 'render_check_report.py', CORE, CHECKS, rep, '--handover', hand, '--maps', MAPS, '--focus', out)
+    cm = rep.read_text(encoding='utf-8')
+    assert '### Where to focus (PROPOSED)' in cm and '](../focus/focus-1.svg)' in cm and '#### Sketches (2 of at most 3)' in cm and '##### 1. Management Overview / trendLine' in cm
+    assert cm.index('### Where to focus') > cm.index('## 6. Report design') and cm.index('### Where to focus') < cm.index('## 7. Next rung')
+    plain = TMP / 'check-nofocus.md'
+    run(S / 'render_check_report.py', CORE, CHECKS, plain, '--handover', hand, '--maps', MAPS)
+    assert 'Run `build_visual_focus.py`' in plain.read_text(encoding='utf-8')
+    und = TMP / 'understand-focus.md'
+    r = run(S / 'render_understand_report.py', CORE, CHECKS, und, '--handover', hand, '--maps', MAPS, '--coverage', TMP / 'coverage', '--focus', out)
+    assert r.returncode == 0, r.stderr
+    um = und.read_text(encoding='utf-8')
+    assert '**Report.** 1 of 1 visible page(s) carry a measure matched to a stated requirement; look first at trendLine on Management Overview, acctBar on Management Overview (sketched in section 6).' in um, um[:1800]
+    assert '](focus/focus-2.svg)' in um
+    rules = {x['id']: x for x in load(ROOT / 'rules' / 'REP.json')['rules']}
+    assert rules['REP-004']['name'] == 'Visual without a descriptive title' and 'takeaway' not in rules['REP-004']['authority']
+
+
 @case('target-design: skeleton derives dispositions, proposed dimensions and TMDL stubs that parse back through the parser')
 def t_target_design():
     out = TMP / 'target-design'
