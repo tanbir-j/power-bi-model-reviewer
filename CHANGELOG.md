@@ -5,6 +5,18 @@
 - Prepare private GitHub repository structure.
 - Add repository security and contribution guidance.
 
+## 0.5.0
+
+- Executive assessment at the top of the `understand` report: a proposed model-level disposition, what to keep, what to fix first, what cannot yet be said, and what is missing for the decisions. Derived from the sections below it; the reviewer confirms it.
+- Context and audiences: the requirements file states the context (ownership, sector, stage) and each row an audience, so coverage is reported for management, investor and lender separately.
+- Required data: a KPI can state the data it needs beyond its dimensions. A KPI such as EBITDA no longer reads as buildable because a Date table exists.
+- Build-or-source view: what can be built from the model as it stands, what only needs a page, and which missing sources unlock the most requirements, ranked.
+- Optional stages, to show coverage along the client's value chain.
+- Two rules, 55 in all: MOD-008 parallel tables with the same shape, DAX-007 measure family that differs only by a literal.
+- Performance baseline: where a remodel is likely, the reports list what to time before anything changes.
+- Findings may carry a before and after illustration, always proposed and never applied, with a required equivalence test.
+- Regression suite: 46 cases.
+
 ## 0.4.0
 
 Rebuilt evidence engine. One evidence core, three jobs: `check`, `understand`, `target-design`.

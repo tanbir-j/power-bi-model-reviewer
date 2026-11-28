@@ -78,6 +78,32 @@ def dim_candidates(core, dim):
     return hits
 
 
+GENERIC = {'posting', 'ledger', 'data', 'line', 'history', 'record', 'table', 'transaction', 'register', 'balance', 'entry', 'feed', 'extract', 'system', 'crm', 'erp', 'gl', 'hr',
+           'subledger', 'detail', 'schedule', 'list', 'file', 'the', 'of', 'and', 'by', 'per'}
+
+
+def singular(w):
+    if w.endswith('ies') and len(w) > 4:
+        return w[:-3] + 'y'
+    return w[:-1] if w.endswith('s') and not w.endswith('ss') and len(w) > 3 else w
+
+
+def data_candidates(core, item):
+    """Fact-type tables whose name carries the distinguishing noun of a required data item. Dimensions are
+    excluded: a Cost Centre dimension is not evidence that cost postings are in the model."""
+    words = [singular(w) for w in re.findall(r'[a-z0-9]+', (item or '').lower())]
+    keys = [w for w in words if w not in GENERIC] or words
+    hits = []
+    for t in core['tables']:
+        role = (t.get('role_by_topology') or {}).get('value')
+        if role in ('dimension', 'calculation_group') or t.get('is_calculation_group'):
+            continue
+        n = norm_name(re.sub(r'^(dim|fact|bridge)', '', t['name'], flags=re.I))
+        if any(k in n for k in keys):
+            hits.append(t['name'])
+    return hits
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('evidence_core')
@@ -150,10 +176,15 @@ def main():
         ctrl = [c for c in controls if tokens(c.get('subject') or '') & tokens(r['kpi'])] if controls else []
         dims = {d: dim_candidates(core, d) for d in (r.get('required_dimensions') or [])}
         missing = [d for d, hits in dims.items() if not hits]
+        data = {d: data_candidates(core, d) for d in (r.get('required_data') or [])}
+        missing_data = [d for d, hits in data.items() if not hits]
+        override = r.get('feasibility_override')
         if match:
             status = 'COVERED' if match['id'] in bound else 'DEFINED_NOT_SURFACED'
+        elif override:
+            status = 'ABSENT' if override == 'BUILDABLE' else 'NOT_FEASIBLE'
         else:
-            status = 'NOT_FEASIBLE' if missing else 'ABSENT'
+            status = 'NOT_FEASIBLE' if (missing or missing_data) else 'ABSENT'
         confidence = 'CONFIRMED' if basis in ('REVIEWER_CONFIRMED', 'EXACT_NAME') else ('CANDIDATE' if match else None)
         applicability = None if record == 'requirement' else r['applicability']
         rows.append({'ref': ref, 'record': record, 'firm': record == 'requirement' or applicability == 'IN_SCOPE', 'applicability': applicability, 'applicability_note': r.get('applicability_note'),
@@ -161,7 +192,8 @@ def main():
                      'required_grain': r.get('required_grain'), 'cadence': r.get('cadence'), 'threshold_or_action': r.get('threshold_or_action'), 'status': status, 'match_confidence': confidence, 'match_basis': basis,
                      'match_score': round(score, 2) if basis == 'TOKEN_OVERLAP' else None, 'matched_measure': f"[{match['name']}]" if match else None, 'matched_measure_id': match['id'] if match else None,
                      'surfaced_in': sorted({f"{b.get('page')} / {b.get('visual')}" for b in core['report_bindings'] if match and b.get('resolved_object_id') == match['id']}) if match else [],
-                     'required_dimensions': dims, 'missing_dimensions': missing,
+                     'required_dimensions': dims, 'missing_dimensions': missing, 'required_data': data, 'missing_data': missing_data,
+                     'feasibility_basis': 'REVIEWER_CONFIRMED' if (override and not match) else 'NAME_MATCH', 'audience': r.get('audience'), 'stage': r.get('stage'),
                      'provenance': 'SUPPLIED' if record == 'requirement' else r['provenance'], 'basis': r['basis'] if record == 'requirement' else 'PROPOSED',
                      'source_tier': r.get('source_tier'), 'source_reference': r.get('source_reference'), 'checked_date': r.get('checked_date'),
                      'accountable_role': r.get('accountable_role'), 'named_owner': r.get('named_owner'), 'typical_owner_role': r.get('typical_owner_role'), 'locator': r.get('locator'),
@@ -175,29 +207,79 @@ def main():
                'benchmarks_unconfirmed': sum(1 for b in bms if b['applicability'] == 'UNCONFIRMED'), 'benchmarks_out_of_scope': len(out_of_scope)}
     unconfirmed = [x['ref'] for x in rows if x['match_confidence'] == 'CANDIDATE']
     source = req.get('source') or {}
-    payload = {'status': 'OK', 'basis': 'DERIVED', 'summary': summary, 'scope': source.get('scope'), 'documents': source.get('documents', []),
+    # build or source: what can be made from the model as it stands, and what each missing source would unlock
+    needs = {}
+    for x in rows:
+        if x['status'] != 'NOT_FEASIBLE':
+            continue
+        for kind, items in (('dimension', x['missing_dimensions']), ('data', x['missing_data'])):
+            for it in items:
+                n = needs.setdefault((kind, it.strip().lower()), {'item': it, 'kind': kind, 'unlocks_firm': [], 'unlocks_if_confirmed': [], 'audiences': set()})
+                n['unlocks_firm' if x['firm'] else 'unlocks_if_confirmed'].append(f"{x['ref']} {x['kpi']}")
+                if x.get('audience'):
+                    n['audiences'].add(x['audience'])
+    sourcing = sorted(({**n, 'audiences': sorted(n['audiences'])} for n in needs.values()), key=lambda n: (-len(n['unlocks_firm']), -len(n['unlocks_if_confirmed']), n['item']))
+    brief = lambda x: {'ref': x['ref'], 'kpi': x['kpi'], 'firm': x['firm'], 'audience': x.get('audience'), 'matched_measure': x['matched_measure']}
+    build_or_source = {'build_now': [brief(x) for x in rows if x['status'] == 'ABSENT'], 'surface_now': [brief(x) for x in rows if x['status'] == 'DEFINED_NOT_SURFACED'],
+                       'needs_sourcing': sourcing, 'unexplained': [brief(x) for x in rows if x['status'] == 'NOT_FEASIBLE' and not x['missing_dimensions'] and not x['missing_data']]}
+
+    def tally(key, order=None):
+        out = {}
+        for x in rows:
+            k = x.get(key) or 'unstated'
+            t = out.setdefault(k, {'firm': 0, 'firm_covered': 0, 'unconfirmed': 0})
+            if x['firm']:
+                t['firm'] += 1
+                t['firm_covered'] += x['status'] == 'COVERED'
+            else:
+                t['unconfirmed'] += 1
+        keys = [k for k in (order or []) if k in out] + sorted(k for k in out if k not in (order or []))
+        return {k: out[k] for k in keys}
+    by_audience = tally('audience')
+    by_stage = tally('stage', source.get('stages')) if any(x.get('stage') for x in rows) else {}
+    payload = {'status': 'OK', 'basis': 'DERIVED', 'summary': summary, 'context': source.get('context'), 'by_audience': by_audience, 'by_stage': by_stage, 'build_or_source': build_or_source, 'scope': source.get('scope'), 'documents': source.get('documents', []),
                'searches': source.get('searches', []), 'report_coverage': 'SUPPLIED' if has_reports else 'NONE', 'counts': counts, 'firm_counts': firm_counts,
                'unconfirmed_matches': unconfirmed, 'rows': rows, 'out_of_scope': out_of_scope,
                'note': 'Only client requirements and benchmarks the client has confirmed count towards coverage and gaps. A KPI the model lacks against an unconfirmed benchmark is "not found; benchmark unconfirmed", never a defect. CANDIDATE matches need the reviewer to set matched_measure.'}
     (out / 'coverage.json').write_text(json.dumps(payload, indent=2), encoding='utf-8')
     md = ['# Coverage matrix (DERIVED)\n', f"Client requirements: **{summary['requirements']}**" + (f"; scope: {payload['scope']}" if payload['scope'] else '') + '.',
           f"Benchmarks: **{len(bms)}** ({summary['benchmarks_in_scope']} confirmed in scope, {summary['benchmarks_unconfirmed']} unconfirmed, {summary['benchmarks_out_of_scope']} out of scope)."]
+    if payload['context']:
+        md.append(f"Context: {payload['context']}")
     if payload['documents']:
         md.append('Client sources: ' + '; '.join(f"{d['name']}" + (f" ({d.get('kind')}, v{d.get('version')})" if d.get('version') else f" ({d.get('kind')})" if d.get('kind') else '') for d in payload['documents']) + '.')
     if payload['searches']:
         md.append('Searches: ' + '; '.join(f"\"{s['query']}\" retrieved {s['retrieved_on']}" for s in payload['searches']) + '.')
     md.append(f"Report coverage: {payload['report_coverage']}. Requirements and confirmed benchmarks: " + ', '.join(f'{k} {v}' for k, v in firm_counts.items()) + '. All classified rows: ' + ', '.join(f'{k} {v}' for k, v in counts.items()) + '.\n')
-    md.append('| Ref | Record | KPI | Decision | Status | Matched measure | Match | Surfaced in | Missing dimensions | Source | Role |\n|---|---|---|---|---|---|---|---|---|---|---|')
+    fmt = lambda t: f"{t['firm_covered']}/{t['firm']} covered" + (f", {t['unconfirmed']} unconfirmed benchmark(s)" if t['unconfirmed'] else '')
+    if len(by_audience) > 1 or 'unstated' not in by_audience:
+        md.append('By audience: ' + '; '.join(f'{k} {fmt(t)}' for k, t in by_audience.items()) + '.')
+    if by_stage:
+        md.append('By stage: ' + ' -> '.join(f'{k} {fmt(t)}' for k, t in by_stage.items()) + '.')
+    md.append('')
+    md.append('| Ref | Record | Audience | KPI | Decision | Status | Matched measure | Match | Surfaced in | Missing | Source | Role |\n|---|---|---|---|---|---|---|---|---|---|---|---|')
     for x in rows:
         record = 'requirement' if x['record'] == 'requirement' else ('benchmark, confirmed in scope' if x['firm'] else 'benchmark, unconfirmed')
         src = (f"client document, {x['basis']}" + (f", {x['locator']}" if x['locator'] else '')) if x['record'] == 'requirement' else (x['provenance'] + (f", {x['source_tier']}" if x['source_tier'] else '') + (f", checked {x['checked_date']}" if x['checked_date'] else ''))
         role = (x['accountable_role'] or '') + (' (' + x['named_owner'] + ')' if x['named_owner'] else '') or ('typical: ' + x['typical_owner_role'] if x['typical_owner_role'] else '-')
-        md.append(f"| {x['ref']} | {record} | {x['kpi']} | {x['decision'] or '-'} | {x['status']} | {x['matched_measure'] or '-'} | {x['match_confidence'] or '-'}" + (f" ({x['match_basis']}{', ' + str(x['match_score']) if x['match_score'] is not None else ''})" if x['match_basis'] else '') +
-                  f" | {', '.join(x['surfaced_in']) or '-'} | {', '.join(x['missing_dimensions']) or '-'} | {src} | {role} |")
+        md.append(f"| {x['ref']} | {record} | {x.get('audience') or '-'} | {x['kpi']} | {x['decision'] or '-'} | {x['status']} | {x['matched_measure'] or '-'} | {x['match_confidence'] or '-'}" + (f" ({x['match_basis']}{', ' + str(x['match_score']) if x['match_score'] is not None else ''})" if x['match_basis'] else '') +
+                  f" | {', '.join(x['surfaced_in']) or '-'} | {', '.join([d + ' (dimension)' for d in x['missing_dimensions']] + [d + ' (data)' for d in x['missing_data']]) or '-'} | {src} | {role} |")
     if out_of_scope:
         md.append('\nOut of scope, noted and not classified: ' + '; '.join(f"{o['ref']} {o['kpi']} ({o['applicability_note']})" for o in out_of_scope))
     if unconfirmed:
         md.append(f"\nCandidate matches to confirm by setting `matched_measure`: {', '.join(unconfirmed)}.")
+    md.append('\n## Build or source\n')
+    lab = lambda b: f"{b['ref']} {b['kpi']}" + ('' if b['firm'] else ' (benchmark, unconfirmed)')
+    md.append('Build from the model as it stands: ' + ('; '.join(lab(b) for b in build_or_source['build_now']) or 'nothing') + '.')
+    md.append('Already defined, needs a page: ' + ('; '.join(lab(b) + f" as {b['matched_measure']}" for b in build_or_source['surface_now']) or 'nothing') + '.')
+    if sourcing:
+        md.append('\nNeeds sourcing, most valuable first. A source is ranked by the client requirements and confirmed benchmarks it unlocks.\n')
+        md.append('| Missing | Kind | Unlocks | Would unlock if the benchmark is confirmed | Audiences |\n|---|---|---|---|---|')
+        for n in sourcing:
+            md.append(f"| {n['item']} | {n['kind']} | {'; '.join(n['unlocks_firm']) or '-'} | {'; '.join(n['unlocks_if_confirmed']) or '-'} | {', '.join(n['audiences']) or '-'} |")
+    else:
+        md.append('Nothing needs sourcing for the rows supplied.')
+    md.append('\nBuildable and needs-sourcing are judged from table and column names (DERIVED). A KPI that needs data the row does not name will read as buildable; state `required_data`, or set `feasibility_override` where the name check is wrong.')
     md.append('\n' + payload['note'])
     (out / 'coverage.md').write_text('\n'.join(md) + '\n', encoding='utf-8')
     print(json.dumps({'output_dir': str(out), **counts, 'firm': sum(1 for x in rows if x['firm']), 'unconfirmed': len(unconfirmed)}))

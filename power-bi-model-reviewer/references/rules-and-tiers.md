@@ -9,6 +9,8 @@ Rules are declarative JSON in `rules/<FAMILY>.json`, run by `scripts/run_structu
 | 3 Maintainability and governance | will cost the next person time or trust | GOV, NAV | error-swallowing steps, de-duplicated dimension, literal server names, naming inconsistency |
 | 4 Presentation | report design | REP | part-to-whole charts, truncated axes, overlap, explicit colours, alt text, contrast |
 
+Two rules look for structure repeated where a dimension should carry it. MOD-008 finds tables that share most of their column names, which usually means one thing held once per source system. DAX-007 finds measures that share an expression and differ only by a hard-coded value, which means part of the organisation chart has been written into the measure list. Both are tier 3 candidates on their own; where the parallel tables are also joined to each other, the tier 1 relationship rules fire as well.
+
 ## Result types
 
 - `CANDIDATE`: needs contextual judgement. A bidirectional relationship, a many-to-many, an inactive relationship and a pie chart are all candidates: justified in some models, harmful in others.

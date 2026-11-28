@@ -149,6 +149,9 @@ def main():
             errs.append(f'{tag}: NOT_RUN but carries a test_result')
         if PLACEHOLDER.match(str(f.get('falsifier', ''))):
             errs.append(f'{tag}: placeholder falsifier')
+        ill = f.get('illustration')
+        if isinstance(ill, dict) and PLACEHOLDER.match(str(ill.get('equivalence_test', ''))):
+            errs.append(f'{tag}: illustration without an equivalence test')
         if f.get('reconciled') is True and not f.get('comparator_evidence_ref'):
             errs.append(f'{tag}: claims reconciliation without comparator_evidence_ref')
         if basis == 'VALIDATED' and f.get('test_status') not in ('PASS', 'FAIL'):

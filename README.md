@@ -25,6 +25,8 @@ Use only in an organisation-approved commercial AI environment. Do not treat inc
 - Report pages, visuals, bindings and design
 - Handover: trust ladder, dead objects, change impact
 - Decision coverage against supplied requirements or a researched benchmark, with provenance on every row
+- Build or source: what can be built from the model now, and which missing data unlocks the most
+- Executive assessment for the person who signs off the numbers
 - Model Health Passport: condition statuses per element, no score
 
 ## Repository structure
@@ -76,4 +78,4 @@ Do not commit client Power BI extracts, screenshots, data, credentials or genera
 
 ## Status
 
-Version 0.4.0. The pipeline passes its regression suite on synthetic fixtures and has not yet been run on a client model; expect the first real runs to surface TMDL constructs and report patterns the fixtures do not cover.
+Version 0.5.0. The pipeline passes its regression suite on synthetic fixtures and has not yet been run on a client model; expect the first real runs to surface TMDL constructs and report patterns the fixtures do not cover.

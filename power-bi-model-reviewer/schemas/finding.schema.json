@@ -195,6 +195,38 @@
         "string",
         "null"
       ]
+    },
+    "illustration": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "optional before/after example of the recommended change, for instance a DAX refactoring. Always PROPOSED and never applied; it must say how equivalence would be tested",
+      "required": [
+        "before",
+        "after",
+        "equivalence_test"
+      ],
+      "properties": {
+        "language": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "before": {
+          "type": "string",
+          "minLength": 3
+        },
+        "after": {
+          "type": "string",
+          "minLength": 3
+        },
+        "equivalence_test": {
+          "type": "string",
+          "minLength": 20
+        }
+      }
     }
   },
   "additionalProperties": true

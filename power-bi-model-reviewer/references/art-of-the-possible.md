@@ -26,6 +26,14 @@ Modelling and DAX patterns are stable and shipped here: single-direction stars, 
 
 No percentage without measurement. "Incremental refresh will shorten refresh" is allowed; "by 70%" is not, unless before-and-after timings under comparable conditions are in evidence.
 
+## Performance baseline
+
+Where a rule gives reason to expect a remodel, the reports list what to time before anything changes: the visuals carrying the most measures on visible pages, the full refresh, and the model size. Timings are taken with Performance Analyzer or DAX Studio under the same filters and cache state, and brought in as external evidence. An improvement in query time is not the same as an improvement in page load; record them separately.
+
+## Driver decomposition
+
+Where the model holds the components of a headline measure (a volume, a rate, a mix), a bridge that separates them explains performance better than the headline does. Suggest it only when the components are in evidence, name the measures that supply them, and state the condition under which the arithmetic holds: the same population and the same periods on each side. A decomposition that needs data the model lacks is a sourcing item, not a suggestion.
+
 ## What the reviewer adds
 
 Judgement about which next rung matters for this client's decisions, sequencing against the backlog, and any suggestion whose trigger is in the requirements source rather than the model (a decision the client states that the model cannot serve). Those are written with the requirement id as the trigger.

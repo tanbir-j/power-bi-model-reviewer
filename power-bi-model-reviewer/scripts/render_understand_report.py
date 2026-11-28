@@ -4,7 +4,8 @@
     render_understand_report.py <core.json> <checks.json> <out.md> --handover <dir> [--maps <dir>] [--findings <findings.json>]
         [--coverage <dir>] [--ladders <dir>] [--passport <dir>] [--diff <dir>] [--posture own-model|client-engagement]
 
-Sections 1-7 and 12 come from render_check_report.build_check. Section 8 (handover) frames the
+An executive assessment opens the report: one page derived from everything below it, with a proposed
+disposition the reviewer confirms. Sections 1-7 and 12 come from render_check_report.build_check. Section 8 (handover) frames the
 narrative the reviewer writes around the derived facts and tables; 9 embeds the coverage matrix;
 10 derives the gap register and a backlog sequenced Stabilise, Standardise, Enhance, Extend, each
 item citing its rule, requirement or ladder trigger; 11 embeds the Passport. The re-run diff, when
@@ -16,11 +17,92 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from render_check_report import build_check, load, names  # noqa: E402
+from collections import Counter
+from render_check_report import build_check, load, names, performance_baseline  # noqa: E402
 
 
 def demote(md_text, title_line):
     return md_text.replace(title_line, '').replace('\n## ', '\n### ').strip()
+
+
+def section_executive(core, checks, hand, cov, lad, pp, bm, findings):
+    """One page a finance director can read in five minutes. Every line is derived from the sections that
+    follow; the reviewer adds the judgement and confirms the proposed disposition."""
+    results = checks.get('results', [])
+    by_rule = Counter(r['rule_id'] for r in results)
+    rule_name = {r['rule_id']: r['rule_name'] for r in results}
+    shape = ((bm or {}).get('shape') or {}).get('value')
+    fa = core.get('filter_analysis') or {}
+    summ = core.get('summary', {})
+    model = (core.get('models') or [{}])[0]
+    md = ['\n## Executive assessment\n']
+    structural = [f"{by_rule[r]} {rule_name[r].lower()}" for r in ('REL-004', 'REL-005', 'MOD-008') if by_rule.get(r)]
+    tier1 = [r for r in results if r.get('tier') == 1]
+    if summ.get('unresolved_relationships'):
+        disp, why = 'Investigate', f"{summ['unresolved_relationships']} relationship(s) point at tables that were not supplied, so the model cannot be judged as a whole yet"
+    elif structural or shape == 'TANGLED' or fa.get('directed_cycle'):
+        disp, why = 'Remodel', ('the shape is ' + (shape or 'unclassified') + (': ' + '; '.join(structural) if structural else '') +
+                                '. Keep the reporting that works and replace the relationships that are carrying business logic. Nothing in the evidence calls for a rebuild from scratch')
+    elif tier1:
+        disp, why = 'Refine', f"the structure is sound ({shape or 'unclassified'}) and {len(tier1)} correctness candidate(s) need review within it"
+    else:
+        disp, why = 'Retain', f"the structure is sound ({shape or 'unclassified'}) and no correctness candidate was raised"
+    md.append(f"**Proposed disposition for {model.get('name') or 'the model'}: {disp}.** {why[0].upper() + why[1:]}. This is PROPOSED from the evidence; the reviewer confirms it.\n")
+    # keep
+    keep = []
+    nb = len(core['report_bindings'])
+    if nb:
+        keep.append(f"{nb - summ.get('unresolved_bindings', 0)} of {nb} visual bindings resolve to the model")
+    firm = [r for r in (cov or {}).get('rows', []) if r.get('firm')]
+    covered = [r for r in firm if r['status'] == 'COVERED']
+    if firm:
+        keep.append(f"{len(covered)} of {len(firm)} stated requirements are already served" + (': ' + ', '.join(r['kpi'] for r in covered[:5]) if covered else ''))
+    ladder = hand.get('trust_ladder', [])
+    rec = [l['name'] for l in ladder if l['rung'] in ('RECONCILED', 'OWNED')]
+    if rec:
+        keep.append(f"{len(rec)} measure(s) reconciled to a control total: {', '.join(rec[:4])}")
+    md.append('**Keep.** ' + ('; '.join(keep) if keep else 'Nothing can be confirmed as sound from the evidence supplied') + '.\n')
+    # fix first
+    if findings:
+        top = sorted([f for f in findings if f.get('tier') == 1], key=lambda f: ({'high': 0, 'review': 1, 'info': 2}.get(f.get('severity'), 3), f['finding_id']))[:3]
+        fix = [f"{f['finding_id']}: {f['consequence']}" for f in top]
+    else:
+        order = sorted({r['rule_id'] for r in tier1}, key=lambda rid: (0 if any(x['severity'] == 'high' for x in tier1 if x['rule_id'] == rid) else 1, -by_rule[rid], rid))[:3]
+        fix = [f"{rule_name[rid]} ({by_rule[rid]}, {rid})" for rid in order]
+    md.append('**Fix first.** ' + ('; '.join(fix) + '. These are candidates for review until tested, not confirmed defects' if fix else 'No correctness candidate was raised') + '.\n')
+    # cannot yet say
+    open_el = [e for e in (pp or {}).get('elements', []) if e['status'] in ('NOT_TESTED', 'INSUFFICIENT_EVIDENCE')]
+    cap = any(a['adapter'] == 'capture-pack' for a in core.get('adapters', []))
+    if pp:
+        md.append('**Cannot yet say.** ' + ((', '.join(e['element'].lower() for e in open_el) + ' are untested or lack evidence' + ('' if cap else '. Running the capture pack in Power BI Desktop closes most of these')) if open_el else 'Every Passport element has evidence behind its status') + '.\n')
+    # missing for the decisions
+    if cov:
+        bos = cov.get('build_or_source') or {}
+        build = [b for b in bos.get('build_now', []) if b['firm']]
+        src = [n for n in bos.get('needs_sourcing', []) if n['unlocks_firm']]
+        loose = [r for r in cov['rows'] if not r.get('firm')]
+        parts = []
+        if cov.get('context'):
+            parts.append(f"Context: {cov['context'].rstrip('.')}")
+        if build:
+            parts.append(f"{len(build)} requirement(s) can be built from the data already in the model ({', '.join(b['kpi'] for b in build[:4])})")
+        if src:
+            parts.append(f"{len({u for n in src for u in n['unlocks_firm']})} requirement(s) wait on data that is not in the model; the sources that unlock most are " +
+                         ', '.join(f"{n['item']} ({len(n['unlocks_firm'])})" for n in src[:3]))
+        if not build and not src and firm:
+            parts.append('no stated requirement is missing from the model')
+        if loose:
+            parts.append(f"{len(loose)} researched benchmark(s) are questions for you, not gaps, until you confirm they apply")
+        md.append('**Missing for the decisions.** ' + '. '.join(parts) + '.\n')
+    else:
+        md.append('**Missing for the decisions.** No requirements were supplied, so nothing is said here about whether the model serves the decisions it should.\n')
+    # next step
+    if lad:
+        nxt = [f"{('DAX' if k == 'dax' else k.capitalize())}: {v['next']}" for k, v in lad['ladders'].items() if v.get('next')]
+        if nxt:
+            md.append('**Next step on each ladder.** ' + '; '.join(nxt) + '.\n')
+    md.append('_Reviewer: add the two or three sentences of judgement a finance director needs, and confirm or change the proposed disposition. Everything above is derived from the evidence in the sections that follow._\n')
+    return md
 
 
 def section_handover(core, hand, nm):
@@ -137,6 +219,9 @@ def section_gaps_backlog(core, checks, hand, cov, lad, findings):
         for rid in ('REP-008', 'REL-006', 'DAX-004', 'REL-005', 'REL-001', 'REL-002', 'REL-008', 'DAX-001', 'DAX-002', 'MOD-002', 'MOD-004'):
             for r in rules.get(rid, []):
                 stab.append(f"{rid}: {r['message']}")
+    base = performance_baseline(core, results)
+    if base:
+        stab.append('Performance baseline before any remodel (Performance Analyzer, same filters and cache state): ' + '; '.join(base))
     for d in core.get('diagnostics', []):
         if d.get('objects'):
             stab.append('GOV-008: agree the source of truth between files and the deployed model')
@@ -185,6 +270,8 @@ def main():
     lad_md = (Path(args.ladders) / 'ladders.md').read_text(encoding='utf-8') if args.ladders and (Path(args.ladders) / 'ladders.md').exists() else None
     pp_md = (Path(args.passport) / 'passport.md').read_text(encoding='utf-8') if args.passport and (Path(args.passport) / 'passport.md').exists() else None
     diff_md = (Path(args.diff) / 'diff.md').read_text(encoding='utf-8') if args.diff and (Path(args.diff) / 'diff.md').exists() else None
+    pp = load(Path(args.passport) / 'passport.json') if args.passport else None
+    bm = load(Path(args.maps) / 'bus-matrix.json') if args.maps else None
     blocks = build_check(core, checks, hand, bus_md, findings, diff_md, args.posture, job='understand')
     # relocate the diff block after the Passport
     diff_block = next((b for b in blocks if b.startswith('\n## Since the previous review')), None)
@@ -200,6 +287,7 @@ def main():
         insert.append(diff_block)
     i = blocks.index('__INSERT_UNDERSTAND__')
     md = blocks[:i] + insert + blocks[i + 1:]
+    md = md[:1] + section_executive(core, checks, hand, cov, lad, pp, bm, findings) + md[1:]
     Path(args.out).write_text('\n'.join(md) + '\n', encoding='utf-8')
     print(json.dumps({'output': args.out, 'sections': sum(1 for l in md if l.lstrip().startswith('## ')), 'gaps': sum(1 for b in insert for l in b.splitlines() if l.startswith('| R-') or l.startswith('| B-') or l.startswith('| TRUST'))}))
 

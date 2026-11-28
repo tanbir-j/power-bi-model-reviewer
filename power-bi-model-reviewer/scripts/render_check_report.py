@@ -58,6 +58,23 @@ def names(core):
     return n
 
 
+def performance_baseline(core, results):
+    """What to time before any structural change, so a later claim of improvement has something to stand on.
+    Emitted only when a rule gives a reason to expect a remodel. Returns a list of lines, or []."""
+    if not any(r['rule_id'] in ('REL-001', 'REL-002', 'REL-004', 'REL-005', 'PERF-002', 'PERF-003', 'PERF-004', 'MOD-008') for r in results):
+        return []
+    visible = {p['id']: p for p in core['report_pages'] if not p.get('hidden')}
+    load = defaultdict(int)
+    for b in core['report_bindings']:
+        if b.get('page_id') in visible and b.get('kind') in ('measure', 'aggregation'):
+            load[b.get('visual_id')] += 1
+    vis = {v['id']: v for v in core['report_visuals']}
+    top = sorted(load.items(), key=lambda kv: (-kv[1], str((vis.get(kv[0]) or {}).get('name'))))[:5]
+    lines = [f"{(visible[vis[v]['page_id']].get('display_name') or vis[v].get('page'))} / {vis[v]['name']} ({vis[v].get('visual_type')}, {n} measure binding(s))" for v, n in top if v in vis]
+    lines += ['full refresh duration', 'model size and the largest columns (capture pack 07 to 09)']
+    return lines
+
+
 def build_check(core, checks, handover=None, bus_md=None, findings=None, diff_md=None, posture='own-model', job='check'):
     """Return the ordered list of markdown blocks for sections 1-7, the diff section, section 12 and the appendices.
     render_understand_report.py inserts sections 8-11 before section 12."""
@@ -132,6 +149,11 @@ def build_check(core, checks, handover=None, bus_md=None, findings=None, diff_md
                 md.append(f"- Authority: {f['authority']}")
                 md.append(f"- Falsifier: {f['falsifier']}" + (f" Result: {f['test_result']}." if f.get('test_result') not in (None, '') else ''))
                 md.append(f"- Recommendation: {f['recommendation']} Disposition: {f['disposition']}." + (f" Depends on: {f['dependency']}." if f.get('dependency') and f['dependency'].lower() != 'none' else ''))
+                ill = f.get('illustration')
+                if isinstance(ill, dict):
+                    lang = (ill.get('language') or 'dax').lower()
+                    md.append(f"- Illustration (PROPOSED, not applied). Equivalence test: {ill['equivalence_test']}")
+                    md.append(f"\n  Before:\n\n```{lang}\n{ill['before']}\n```\n\n  After:\n\n```{lang}\n{ill['after']}\n```")
                 md.append('')
     else:
         md.append(f"{len(results)} rule results ({checks.get('summary', {}).get('candidates', 0)} CANDIDATE, {checks.get('summary', {}).get('observed', 0)} OBSERVED). "
@@ -245,6 +267,9 @@ def build_check(core, checks, handover=None, bus_md=None, findings=None, diff_md
     partial = [a for a in core.get('adapters', []) if a.get('coverage_status') in ('PARTIAL', 'RAW_TEXT_ONLY', 'UNKNOWN') and a['adapter'] not in ('pbir-visual',)]
     if partial:
         items.append(f"{len(partial)} file(s) at reduced coverage: " + ', '.join(sorted({a['adapter'] for a in partial})) + '. Statements drawn from them carry that coverage.')
+    base = performance_baseline(core, results)
+    if base:
+        items.append('No performance baseline. Before any remodel, record Performance Analyzer timings under the same filters and cache state for: ' + '; '.join(base) + '. No improvement can be claimed without it.')
     if not cap:
         items.append('No capture pack: run `scripts/capture-pack/*.dax` and the generated tests query, return the CSVs, and rebuild the core with `--capture`. This is what turns NOT_RUN into PASS or FAIL.')
     if findings:

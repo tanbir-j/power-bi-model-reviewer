@@ -1,5 +1,5 @@
 {
-  "requirements_version": "2.0.0",
+  "requirements_version": "2.1.0",
   "source": {
     "documents": [
       {
@@ -21,6 +21,12 @@
           "https://example.invalid/spend-analysis-practice"
         ]
       }
+    ],
+    "context": "Privately owned; management reporting only. No external investor or lender reporting obligations stated in the source document.",
+    "stages": [
+      "Plan",
+      "Spend",
+      "Control"
     ]
   },
   "requirements": [
@@ -41,7 +47,9 @@
       "accountable_role": "Head of FP&A",
       "basis": "OBSERVED",
       "locator": "section 4.2",
-      "matched_measure": null
+      "matched_measure": null,
+      "audience": "management",
+      "stage": "Spend"
     },
     {
       "requirement_id": "R-002",
@@ -59,7 +67,12 @@
       "threshold_or_action": "Variance over 5% or \u00a350k triggers commentary",
       "accountable_role": "Head of FP&A",
       "basis": "OBSERVED",
-      "locator": "section 4.2"
+      "locator": "section 4.2",
+      "audience": "management",
+      "stage": "Plan",
+      "required_data": [
+        "budget"
+      ]
     },
     {
       "requirement_id": "R-003",
@@ -76,7 +89,9 @@
       "threshold_or_action": "as R-002",
       "accountable_role": "Head of FP&A",
       "basis": "OBSERVED",
-      "locator": "section 4.2"
+      "locator": "section 4.2",
+      "audience": "management",
+      "stage": "Plan"
     },
     {
       "requirement_id": "R-004",
@@ -93,7 +108,9 @@
       "threshold_or_action": null,
       "accountable_role": "FP&A analyst",
       "basis": "INFERRED",
-      "locator": "section 5.1 (implied by the prior-year comparison narrative)"
+      "locator": "section 5.1 (implied by the prior-year comparison narrative)",
+      "audience": "management",
+      "stage": "Spend"
     },
     {
       "requirement_id": "R-005",
@@ -111,7 +128,12 @@
       "threshold_or_action": "Freeze when run-rate exceeds budgeted FTE",
       "accountable_role": "HR Business Partner",
       "basis": "OBSERVED",
-      "locator": "section 4.4"
+      "locator": "section 4.4",
+      "audience": "management",
+      "stage": "Plan",
+      "required_data": [
+        "payroll"
+      ]
     },
     {
       "requirement_id": "R-006",
@@ -129,7 +151,9 @@
       "basis": "OBSERVED",
       "locator": "section 6.1",
       "control_level": "mandatory reconciliation before sign-off",
-      "acceptance_criteria": "Difference to the trial balance control total is zero at period close"
+      "acceptance_criteria": "Difference to the trial balance control total is zero at period close",
+      "audience": "management",
+      "stage": "Control"
     }
   ],
   "benchmarks": [
@@ -151,7 +175,9 @@
       "source_tier": "common_management_reporting",
       "source_reference": "https://example.invalid/spend-analysis-practice",
       "checked_date": "2026-09-17",
-      "typical_owner_role": "Procurement lead"
+      "typical_owner_role": "Procurement lead",
+      "audience": "management",
+      "stage": "Spend"
     },
     {
       "benchmark_id": "B-002",
@@ -171,7 +197,9 @@
       "source_tier": "common_management_reporting",
       "source_reference": null,
       "checked_date": null,
-      "typical_owner_role": "Financial Controller"
+      "typical_owner_role": "Financial Controller",
+      "audience": "management",
+      "stage": "Control"
     }
   ]
 }

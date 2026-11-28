@@ -2,7 +2,7 @@
   "family": "MOD",
   "name": "Model structure",
   "tier": 1,
-  "ruleset_version": "2.0.0",
+  "ruleset_version": "2.1.0",
   "rules": [
     {
       "id": "MOD-001",
@@ -66,6 +66,17 @@
       "result_type": "CANDIDATE",
       "authority": "Microsoft Learn: Sort by column (power-bi/create-reports/desktop-sort-by-column)",
       "interpretation": "Month and period names sort alphabetically unless a sort column is set. Name-based detection; confirm."
+    },
+    {
+      "id": "MOD-008",
+      "name": "Parallel tables with the same shape",
+      "handler": "parallel_tables",
+      "threshold": 0.8,
+      "tier": 3,
+      "default_severity": "review",
+      "result_type": "CANDIDATE",
+      "authority": "Kimball, The Data Warehouse Toolkit: conformed dimensions and consolidated facts; Microsoft Learn: Star schema guidance (power-bi/guidance/star-schema)",
+      "interpretation": "Tables that share most of their column names usually hold the same thing from different source systems. Facts are candidates to append into one table with a source attribute; dimensions are candidates for one conformed dimension. Confirm grain and definitions match before combining; where they differ, keep them apart and say why."
     }
   ]
 }

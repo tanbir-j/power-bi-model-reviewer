@@ -150,6 +150,51 @@ def h_duplicate_measure_expression(ctx, rule):
     return [res(rule, [m['id'] for m in ms], [e for m in ms for e in m['evidence']], 'identical expression: ' + ', '.join(f"[{m['name']}]" for m in ms)) for ms in groups.values() if len(ms) > 1]
 
 
+LITERAL = re.compile(r'"(?:[^"]|"")*"|(?<![\w.])\d+(?:\.\d+)?(?![\w.])')
+
+
+def h_measure_family_by_literal(ctx, rule):
+    """Measures whose expressions are identical once string and number literals are masked."""
+    groups = defaultdict(list)
+    for m in ctx.measures:
+        expr = re.sub(r'\s+', ' ', (m.get('expression') or '').strip())
+        if not expr or not LITERAL.search(expr):
+            continue
+        groups[LITERAL.sub('\u00a7', expr).lower()].append((m, expr.lower()))
+    out = []
+    for ms in groups.values():
+        if len({e for _, e in ms}) >= rule.get('threshold', 3):
+            members = [m for m, _ in ms]
+            out.append(res(rule, [m['id'] for m in members], [e for m in members for e in m['evidence']],
+                           f"{len(members)} measures share one expression and differ only by a literal: " + ', '.join(f"[{m['name']}]" for m in members)))
+    return out
+
+
+def h_parallel_tables(ctx, rule):
+    """Tables that share most of their column names: one thing held once per source system."""
+    cand = [t for t in ctx.core['tables'] if not t.get('is_calculation_group')]
+    cols = {t['id']: {re.sub(r'[^a-z0-9]', '', (c['name'] or '').lower()) for c in ctx.core['columns'] if c['table_id'] == t['id']} for t in cand}
+    seen, out = set(), []
+    for i, a in enumerate(cand):
+        if a['id'] in seen or len(cols[a['id']]) < 3:
+            continue
+        grp = [a]
+        for b in cand[i + 1:]:
+            if b['id'] in seen or len(cols[b['id']]) < 3:
+                continue
+            union = cols[a['id']] | cols[b['id']]
+            if len(cols[a['id']] & cols[b['id']]) / len(union) >= rule.get('threshold', 0.8):
+                grp.append(b)
+        if len(grp) > 1:
+            seen |= {t['id'] for t in grp}
+            shared = set.intersection(*[cols[t['id']] for t in grp])
+            kinds = {ctx.role(t['id']) for t in grp}
+            what = 'candidates for one conformed dimension' if kinds <= {'dimension', 'snowflake_or_mixed'} else 'candidates to append into one table with a source attribute'
+            out.append(res(rule, [t['id'] for t in grp], [e for t in grp for e in t['evidence']],
+                           f"{', '.join(t['name'] for t in grp)} share {len(shared)} column names; {what}", {'shared_columns': len(shared)}))
+    return out
+
+
 def h_measure_iferror(ctx, rule):
     return [res(rule, [m['id']], m['evidence'], f"[{m['name']}] uses IFERROR/ISERROR") for m in ctx.measures if re.search(r'\b(IFERROR|ISERROR)\s*\(', m.get('expression') or '', re.I)]
 
