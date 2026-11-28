@@ -462,7 +462,7 @@ def t_rules():
               'REP-001': 1, 'REP-002': 1, 'REP-003': 1, 'REP-005': 2, 'REP-006': 1, 'REP-008': 1}
     for k, n in expect.items():
         assert ids.count(k) == n, f'{k}: expected {n}, got {ids.count(k)}'
-    for absent in ('REL-004', 'REL-006', 'REL-007', 'MOD-002', 'MOD-003', 'MOD-006', 'DAX-004', 'PERF-002', 'GOV-008', 'REP-010', 'REP-011'):
+    for absent in ('REL-004', 'REL-006', 'REL-007', 'MOD-002', 'MOD-003', 'MOD-006', 'MOD-008', 'DAX-004', 'DAX-007', 'PERF-002', 'GOV-008', 'REP-010', 'REP-011'):
         assert absent not in ids, absent
     mod4 = [r for r in rs if r['rule_id'] == 'MOD-004']
     assert any('PostingDateKey' in r['message'] for r in mod4)
@@ -472,6 +472,39 @@ def t_rules():
     assert all(r.get('paths') for r in rel5)
     ta = next(r for r in rs if r['rule_id'] == 'DAX-001')
     assert len(ta['affected_object_ids']) == 2
+
+
+@case('rules: parallel tables and a measure family that differs only by a literal are found; a performance baseline is then asked for')
+def t_rules_families():
+    d = TMP / 'families'
+    if d.exists():
+        shutil.rmtree(d)
+    shutil.copytree(FX / 'pbip', d)
+    tables = d / 'Finance.SemanticModel' / 'definition' / 'tables'
+    gl = (tables / 'FactGL.tmdl').read_text(encoding='utf-8')
+    cols = gl[gl.index('\tcolumn Amount\n'):gl.index('\tpartition FactGL = m')]
+    (tables / 'FactGL_B.tmdl').write_text('table FactGL_B\n\tlineageTag: t-factgl-b\n\n' + cols + '\tpartition FactGL_B = m\n\t\tmode: import\n\t\tsource = #table({}, {})\n', encoding='utf-8')
+    fb = tables / 'FactBudget.tmdl'
+    fam = ''.join(f"\tmeasure 'Budget - {n}' = CALCULATE([Budget Amount], DimAccount[Name] = \"{n}\")\n\t\tformatString: #,0\n\n" for n in ('Travel', 'Payroll', 'Rent'))
+    fb.write_text(fb.read_text(encoding='utf-8').replace('\tlineageTag: t-factbudget\n\n', '\tlineageTag: t-factbudget\n\n' + fam, 1), encoding='utf-8')
+    pk = TMP / 'families-pack'
+    run(S / 'prepare_review_pack.py', d, pk, '--no-gitleaks')
+    core = TMP / 'families-core.json'
+    run(S / 'build_evidence_core.py', pk, core)
+    c = load(core)
+    assert c['diagnostics'] == [] and len(c['tables']) == 8 and len(c['measures']) == 11, (c['diagnostics'], len(c['tables']), len(c['measures']))
+    chk = TMP / 'families-checks.json'
+    run(S / 'run_structural_checks.py', core, ROOT / 'rules', chk)
+    rs = load(chk)['results']
+    par = [r for r in rs if r['rule_id'] == 'MOD-008']
+    assert len(par) == 1 and 'FactGL, FactGL_B' in par[0]['message'] and 'append into one table' in par[0]['message'] and par[0]['tier'] == 3 and par[0]['result_type'] == 'CANDIDATE', par
+    fam_r = [r for r in rs if r['rule_id'] == 'DAX-007']
+    assert len(fam_r) == 1 and len(fam_r[0]['affected_object_ids']) == 3 and '[Budget - Travel]' in fam_r[0]['message'], fam_r
+    assert not [r for r in rs if r['rule_id'] == 'DAX-001' and 'Budget -' in r['message']], 'a literal family is not a set of exact duplicates'
+    rep = TMP / 'families-check.md'
+    run(S / 'render_check_report.py', core, chk, rep)
+    md = rep.read_text(encoding='utf-8')
+    assert 'No performance baseline. Before any remodel' in md and 'full refresh duration' in md and 'MOD-008' in md and 'DAX-007' in md
 
 
 @case('rules: capture statistics enable PERF-002, PERF-004 and GOV-008')
@@ -551,10 +584,16 @@ def t_coverage():
     assert rows['R-006']['control_level'] and rows['R-006']['acceptance_criteria']
     assert c['counts'] == {'COVERED': 3, 'DEFINED_NOT_SURFACED': 1, 'ABSENT': 1, 'NOT_FEASIBLE': 2} and c['firm_counts']['NOT_FEASIBLE'] == 1, (c['counts'], c['firm_counts'])
     assert set(c['unconfirmed_matches']) == {'R-001', 'R-004'}
+    assert rows['R-005']['missing_data'] == ['payroll'] and rows['R-002']['required_data'] == {'budget': ['FactBudget']} and rows['R-001']['audience'] == 'management'
+    assert c['context'].startswith('Privately owned') and list(c['by_stage']) == ['Plan', 'Spend', 'Control'] and c['by_audience']['management'] == {'firm': 6, 'firm_covered': 3, 'unconfirmed': 1}
+    bos = c['build_or_source']
+    assert [b['ref'] for b in bos['build_now']] == ['R-006'] and [b['ref'] for b in bos['surface_now']] == ['R-003'] and bos['unexplained'] == []
+    assert [(n['item'], n['kind'], len(n['unlocks_firm']), len(n['unlocks_if_confirmed'])) for n in bos['needs_sourcing']] == [('Employee', 'dimension', 1, 0), ('payroll', 'data', 1, 0), ('Supplier', 'dimension', 0, 1)], bos['needs_sourcing']
     md = (out / 'coverage.md').read_text(encoding='utf-8')
     assert 'Client requirements: **6**' in md and 'Benchmarks: **2** (0 confirmed in scope, 1 unconfirmed, 1 out of scope)' in md
     assert 'Information Strategy and Data Lineage' in md and 'benchmark unconfirmed' in md and '| B-001 | benchmark, unconfirmed |' in md and 'typical: Procurement lead' in md
     assert 'Out of scope, noted and not classified: B-002 Days payable outstanding' in md and 'checked 2026-09-17' in md
+    assert '## Build or source' in md and 'By stage: Plan 1/3 covered -> Spend 2/2 covered, 1 unconfirmed benchmark(s) -> Control 0/1 covered' in md and 'payroll (data)' in md, md[:1500]
 
 
 @case('coverage: reviewer-confirmed match overrides the matcher; no report means COVERED cannot be claimed; bad file is rejected')
@@ -737,6 +776,9 @@ def t_understand():
     md = rep.read_text(encoding='utf-8')
     order = [md.index(h) for h in ('## 7. Next rung', '## 8. Handover', '## 9. Benchmark and coverage', '## 10. Gap register and backlog', '## 11. Model Health Passport', '## Since the previous review', '## 12. Open items')]
     assert order == sorted(order), order
+    assert md.index('## Executive assessment') < md.index('## 1. What this is') and '**Proposed disposition for Finance: Remodel.**' in md and 'the reviewer confirms it' in md
+    assert '**Keep.**' in md and '**Fix first.**' in md and '**Cannot yet say.**' in md and '**Missing for the decisions.**' in md and '**Next step on each ladder.**' in md
+    assert '### Build or source' in md and 'Performance baseline before any remodel' in md
     assert 'Job: **understand** (inheritor)' in md and 'Grain INFERRED as one row per Date, PostingDate, Account' in md and '(conformed)' in md
     assert '### Glossary' in md and '_to write_' in md and '### Trust ladder' in md and 'RECONCILED 1' in md and '### Dead objects' in md and '### Change impact' in md
     assert '| R-005 | Headcount' in md and 'NOT_FEASIBLE' in md and 'benchmark unconfirmed (WEB_RESEARCH)' in md and 'which is UNDEFINED | TRUST' in md
@@ -818,6 +860,45 @@ def t_benchmark_applicability():
     assert st['Decision coverage'] == 'NOT_TESTED' and st['Open gaps'] != 'MATERIAL_CONCERN', st
 
 
+@case('build or source: a change of ownership adds investor and lender requirements; data the model lacks is named, ranked, and never read as buildable')
+def t_build_or_source():
+    base = load(ROOT / 'templates' / 'requirements.example.json')
+    pe = json.loads(json.dumps(base))
+    pe['source']['context'] = 'Acquired by a private equity sponsor in 2026; leveraged; reporting to the sponsor monthly and to the lender quarterly'
+    mk = lambda i, kpi, aud, dims, data, **kw: {'requirement_id': f'R-{i:03d}', 'kpi': kpi, 'basis': 'OBSERVED', 'audience': aud, 'required_dimensions': dims, 'required_data': data, 'locator': 'reporting standard, schedule 2', **kw}
+    pe['requirements'] += [mk(7, 'Adjusted EBITDA', 'board_investor', ['Date'], ['cost postings', 'payroll']),
+                           mk(8, 'Net debt to EBITDA', 'lender', ['Date'], ['debt facility', 'cost postings']),
+                           mk(9, 'Budget phasing by account', 'board_investor', ['Date', 'Account'], ['budget']),
+                           mk(10, 'Manual journal share', 'board_investor', ['Date'], ['journal'], feasibility_override='BUILDABLE')]
+    p = TMP / 'req-pe.json'
+    p.write_text(json.dumps(pe), encoding='utf-8')
+    out = TMP / 'coverage-pe'
+    run(S / 'match_coverage.py', CORE_CAP, p, out)
+    c = load(out / 'coverage.json')
+    rows = {r['ref']: r for r in c['rows']}
+    assert rows['R-007']['status'] == 'NOT_FEASIBLE' and rows['R-007']['missing_dimensions'] == [] and rows['R-007']['missing_data'] == ['cost postings', 'payroll']
+    assert rows['R-008']['status'] == 'NOT_FEASIBLE' and rows['R-009']['status'] == 'ABSENT' and rows['R-009']['required_data'] == {'budget': ['FactBudget']}
+    assert rows['R-010']['status'] == 'ABSENT' and rows['R-010']['feasibility_basis'] == 'REVIEWER_CONFIRMED'
+    src = c['build_or_source']['needs_sourcing']
+    assert src[0]['item'] == 'cost postings' and len(src[0]['unlocks_firm']) == 2 and src[0]['audiences'] == ['board_investor', 'lender'], src[0]
+    assert src[1]['item'] == 'payroll' and len(src[1]['unlocks_firm']) == 2, src[1]
+    assert {b['ref'] for b in c['build_or_source']['build_now']} == {'R-006', 'R-009', 'R-010'}
+    assert c['by_audience']['lender'] == {'firm': 1, 'firm_covered': 0, 'unconfirmed': 0} and c['by_audience']['board_investor']['firm'] == 3
+    # the trap this closes: with no required data stated, EBITDA reads as buildable because Date exists
+    trap = json.loads(json.dumps(pe))
+    trap['requirements'][6]['required_data'] = []
+    pt = TMP / 'req-pe-trap.json'
+    pt.write_text(json.dumps(trap), encoding='utf-8')
+    run(S / 'match_coverage.py', CORE_CAP, pt, TMP / 'coverage-pe-trap')
+    assert {r['ref']: r for r in load(TMP / 'coverage-pe-trap' / 'coverage.json')['rows']}['R-007']['status'] == 'ABSENT'
+    rep = TMP / 'understand-pe.md'
+    run(S / 'render_understand_report.py', CORE_CAP, TMP / 'checks-capture.json', rep, '--handover', TMP / 'handover-capture', '--maps', MAPS, '--coverage', out, '--ladders', TMP / 'ladders', '--passport', TMP / 'passport-capture')
+    md = rep.read_text(encoding='utf-8')
+    ex = md[md.index('## Executive assessment'):md.index('## 1. What this is')]
+    assert 'Context: Acquired by a private equity sponsor' in ex and 'cost postings (2)' in ex and '3 requirement(s) can be built from the data already in the model' in ex, ex
+    assert '| cost postings | data | R-007 Adjusted EBITDA; R-008 Net debt to EBITDA |' in md and 'By audience: ' in md and 'lender 0/1 covered' in md
+
+
 # --------------------------------------------------------------------------- validator
 def _finding(core, **over):
     rel = next(r for r in core['relationships'] if r['from_column'] == 'DateKey' and r['from_table'] == 'FactGL')
@@ -872,6 +953,24 @@ def t_validator_negative():
     joined = '\n'.join(errs)
     for want in ('placeholder falsifier', 'not in the evidence core', 'nowhere.tmdl', 'lower coverage', 'does not match', 'comparator_evidence_ref', 'duplicate finding_id'):
         assert want in joined, f'missing error: {want}\n{joined}'
+
+
+@case('findings: a before/after illustration is accepted only with an equivalence test, and renders as proposed')
+def t_illustration():
+    c = load(CORE)
+    ill = {'language': 'dax', 'before': 'Variance % = IFERROR(([Total Amount] - [Budget Amount]) / [Budget Amount], 0)', 'after': 'Variance % = DIVIDE([Total Amount] - [Budget Amount], [Budget Amount])',
+           'equivalence_test': 'Evaluate both by DimDate[Month] and DimAccount[Account]; results must match wherever [Budget Amount] is not blank or zero.'}
+    good = TMP / 'ill-good.json'
+    good.write_text(json.dumps({'findings': [_finding(c, illustration=ill)]}), encoding='utf-8')
+    assert run(S / 'validate_review_outputs.py', good, '--evidence-core', CORE).returncode == 0
+    bad = TMP / 'ill-bad.json'
+    bad.write_text(json.dumps({'findings': [_finding(c, illustration={k: v for k, v in ill.items() if k != 'equivalence_test'})]}), encoding='utf-8')
+    r = run(S / 'validate_review_outputs.py', bad, '--evidence-core', CORE)
+    assert r.returncode == 2 and 'equivalence_test' in r.stdout
+    rep = TMP / 'ill-report.md'
+    run(S / 'render_check_report.py', CORE, CHECKS, rep, '--findings', good)
+    md = rep.read_text(encoding='utf-8')
+    assert 'Illustration (PROPOSED, not applied). Equivalence test:' in md and '```dax\nVariance % = DIVIDE(' in md
 
 
 @case('validator: a core from a different intake than the manifest is rejected')

@@ -45,6 +45,34 @@ Role-first. A requirement states `accountable_role`: the client role accountable
 
 Scope requirements and benchmarks to the model's declared purpose and record the scope on the source. A finance spend model is not benchmarked against a sales pipeline; a benchmark outside scope is marked `OUT_OF_SCOPE` with the reason.
 
+## Context and audiences
+
+State the context on the source before researching anything: ownership, sector, stage. It decides who the reporting is for. A privately owned firm may report to management alone. The same firm after a buyout also reports to a sponsor and usually a lender, and each asks for things management never needed.
+
+Give every row an `audience`: `management`, `board_investor`, `lender`, `regulator`, or the client's own term. The matrix then reports coverage per audience, which is how a model that serves management well shows up as serving a new owner badly.
+
+Research benchmarks per audience and keep the discipline: a researched investor KPI is still a benchmark until the client confirms it. But the sponsor's reporting standard and the credit agreement are client documents. What they state is a requirement, with a locator, and counts from the first day.
+
+## What a KPI needs: required data
+
+`required_dimensions` says how the KPI must be cut. `required_data` says what it is made of, named by its distinguishing noun: "cost postings", "debtors ledger", "budget", "opportunities". The matcher looks for a fact-type table carrying that noun. Dimensions do not count: a Cost Centre dimension is not evidence that cost postings are in the model.
+
+State it wherever the KPI needs data beyond its dimensions. Without it the matcher only checks dimensions, so EBITDA reads as buildable in any model with a Date table. Where the name check gets it wrong, set `feasibility_override` to `BUILDABLE` or `NEEDS_SOURCING`; the row is then marked as reviewer-confirmed.
+
+## Build or source
+
+The matcher writes this view from the classification.
+
+- Build from the model as it stands: `ABSENT` rows. The dimensions and data are there; only the measure is missing.
+- Already defined, needs a page: `DEFINED_NOT_SURFACED` rows.
+- Needs sourcing: each missing dimension or data source, with the requirements it unlocks, the benchmarks it would unlock if confirmed, and the audiences waiting on it. Sources are ranked by the client requirements and confirmed benchmarks they unlock, so the first row is the first conversation to have.
+
+It is derived from names and is only as good as the rows. It says what is missing, not where to get it: naming the system that holds the data is the reviewer's and the client's job.
+
+## Stages
+
+Optionally list the stages of the value chain on the source (`stages`, in order) and give rows a `stage`. The matrix then shows coverage along the chain, which is how "we report what has been delivered and nothing about what is coming" becomes a line of evidence and not an impression. Stages come from the client's business, never from a shipped list.
+
 ## Matching and classification
 
 `match_coverage.py` matches each row to a measure by, in order: the reviewer's `matched_measure` (`REVIEWER_CONFIRMED`), exact normalised name (`EXACT_NAME`), weighted token overlap between KPI and measure names with period and arithmetic qualifiers weighted double (`TOKEN_OVERLAP`, a `CANDIDATE` the reviewer confirms by setting `matched_measure`). Required dimensions are checked against table and column names.

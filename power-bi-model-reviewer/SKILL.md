@@ -140,7 +140,9 @@ Apply `references/handover-pack.md`. The same `derive_handover.py` run produces 
 
 ### 10. Benchmark and coverage [U]
 
-Apply `references/benchmark-and-coverage.md`. Build one file (`schemas/requirements.schema.json`, example in `templates/requirements.example.json`) with two lists that are never merged. `requirements` holds what the client asked for, extracted from their document with a locator and a basis (`OBSERVED` where the source states it, `INFERRED` where derived): decision → question → KPI → definition → required grain and dimensions → cadence → threshold or action → accountable role. `benchmarks` holds what research or model knowledge suggests, each with provenance, source tier, a source reference and checked date, and an applicability of `UNCONFIRMED`, `IN_SCOPE` or `OUT_OF_SCOPE`. A benchmark is not a requirement. It counts towards coverage and gaps only when the client has confirmed it applies, recorded as `IN_SCOPE` with a note saying who and when; the reviewer never sets that by assertion. Only the KPI is mandatory on either list; empty fields are themselves findings. `scripts/match_coverage.py <core> <requirements> <dir>` classifies each row as `COVERED`, `DEFINED_NOT_SURFACED`, `ABSENT` or `NOT_FEASIBLE`; token matches are `CANDIDATE` until the reviewer confirms them with `matched_measure`. Scope both lists to the model's declared purpose. The skill ships the file shape and the matcher, never the content.
+Apply `references/benchmark-and-coverage.md`. Build one file (`schemas/requirements.schema.json`, example in `templates/requirements.example.json`) with two lists that are never merged. `requirements` holds what the client asked for, extracted from their document with a locator and a basis (`OBSERVED` where the source states it, `INFERRED` where derived): decision → question → KPI → definition → required grain and dimensions → cadence → threshold or action → accountable role. `benchmarks` holds what research or model knowledge suggests, each with provenance, source tier, a source reference and checked date, and an applicability of `UNCONFIRMED`, `IN_SCOPE` or `OUT_OF_SCOPE`. A benchmark is not a requirement. It counts towards coverage and gaps only when the client has confirmed it applies, recorded as `IN_SCOPE` with a note saying who and when; the reviewer never sets that by assertion. Only the KPI is mandatory on either list; empty fields are themselves findings. `scripts/match_coverage.py <core> <requirements> <dir>` classifies each row as `COVERED`, `DEFINED_NOT_SURFACED`, `ABSENT` or `NOT_FEASIBLE`; token matches are `CANDIDATE` until the reviewer confirms them with `matched_measure`. Scope both lists to the model's declared purpose.
+
+State the context first (`source.context`): ownership, sector, stage. Context decides which audiences to research benchmarks for. A change of ownership or financing adds audiences: a private equity sponsor and a lender ask for things management never needed, and their reporting standard and credit agreement are client documents, so what those state goes in `requirements`, not `benchmarks`. Give each row an `audience` and, where the KPI needs data beyond its dimensions, `required_data` named by its distinguishing noun ("cost postings", "debtors ledger"). Without it a KPI reads as buildable whenever its dimensions exist, which is wrong for anything like EBITDA. The matcher then writes a build-or-source view: what can be built from the model as it stands, what is already defined and only needs a page, and which missing sources unlock the most requirements, ranked. An optional `stage` per row shows where along the value chain coverage is thin. The skill ships the file shape and the matcher, never the content.
 
 ### 11. Art of the possible (all jobs); gaps and backlog [U]
 
@@ -150,7 +152,7 @@ Apply `references/art-of-the-possible.md`. `scripts/place_ladders.py <core> <che
 
 `scripts/validate_review_outputs.py <findings> --evidence-core <core> --manifest <manifest> --schema schemas/finding.schema.json`. Rejects findings that fail the schema, reference objects or evidence refs absent from the core without an `INFERRED`/`PROPOSED` basis, claim `PASS`/`FAIL` without a `runtime_evidence` reference, claim reconciliation without a reconciliation record, or claim `coverage_status` beyond what the adapters declared. The schema is the single definition of a finding; this file and `references/output-contracts.md` describe it and do not redefine it.
 
-`scripts/build_passport.py <core> <checks> <handover-dir> <dir> [--coverage <dir>] [--ladders <dir>] [--previous <passport.json>]` derives the Model Health Passport [U]. `scripts/render_check_report.py <core> <checks> <out.md> --handover <dir> --maps <dir> [--findings <findings>] [--diff <dir>] --posture <posture>` assembles the `check` report; `scripts/render_understand_report.py` takes the same arguments plus `--coverage`, `--ladders` and `--passport` and adds sections 8 to 11. The check renderer assembles in the skeleton order below: evidence and coverage statement, bus matrix, findings by tier (validated findings when supplied, otherwise rule results with a note that dispositions are still to be written), naming, governance, report inventory and REP results, open items, inventories and matrices. On a repeat review, `scripts/diff_evidence_cores.py <previous-core> <current-core> <dir> [--previous-checks --current-checks]` produces the delta (objects added, removed, changed, probable renames; rule results new and resolved), which the renderer includes as "Since the previous review".
+`scripts/build_passport.py <core> <checks> <handover-dir> <dir> [--coverage <dir>] [--ladders <dir>] [--previous <passport.json>]` derives the Model Health Passport [U]. `scripts/render_check_report.py <core> <checks> <out.md> --handover <dir> --maps <dir> [--findings <findings>] [--diff <dir>] --posture <posture>` assembles the `check` report; `scripts/render_understand_report.py` takes the same arguments plus `--coverage`, `--ladders` and `--passport` and adds sections 8 to 11. It opens with the executive assessment, which proposes a model-level disposition from the shape and rule results (remodel where relationships carry business logic, refine where the structure is sound, never rebuild on its own authority). Where a rule gives reason to expect a remodel, both reports list the visuals to time first as a performance baseline, because no improvement can be claimed without one. The check renderer assembles in the skeleton order below: evidence and coverage statement, bus matrix, findings by tier (validated findings when supplied, otherwise rule results with a note that dispositions are still to be written), naming, governance, report inventory and REP results, open items, inventories and matrices. On a repeat review, `scripts/diff_evidence_cores.py <previous-core> <current-core> <dir> [--previous-checks --current-checks]` produces the delta (objects added, removed, changed, probable renames; rule results new and resolved), which the renderer includes as "Since the previous review".
 
 ### 13. Target design [T]
 
@@ -171,7 +173,9 @@ Apply `references/target-design.md`. `scripts/build_target_design.py <core> <han
 | Art of the possible: next rung per ladder | yes | yes | yes |
 | Re-run diff against a previous core of the same model | yes | yes | yes |
 | Handover narrative, glossary, trust ladder, dead objects, change impact | | yes | yes |
+| Executive assessment: proposed disposition, keep, fix first, cannot yet say, missing for the decisions | | yes | yes |
 | Benchmark and coverage matrix with provenance | | yes | yes |
+| Build-or-source view: buildable now, needs a page, sources ranked by what they unlock | | yes | yes |
 | Gap register and sequenced backlog | | yes | yes |
 | Model Health Passport | | yes | yes |
 | Target skeleton and TMDL stubs | | | yes |
@@ -179,6 +183,8 @@ Apply `references/target-design.md`. `scripts/build_target_design.py <core> <han
 ## Finding contract
 
 The schema in `schemas/finding.schema.json` is the definition. In prose: a finding has an ID, family and tier, a hypothesis, the affected object IDs, the decisions or requirements it affects, supporting and contradicting evidence refs, an evidence basis, a coverage status, a falsifier, a test status and result, a consequence, a cited authority, a recommendation, a dependency, and a disposition (`retain`, `refine`, `remodel`, `rebuild`, `retire`).
+
+A finding may carry an `illustration`: a before and after of the recommended change, for instance a DAX refactoring. It is always `PROPOSED`, never applied, and must state how equivalence would be tested; the validator refuses one without.
 
 Worked example:
 
@@ -207,6 +213,7 @@ Worked example:
 
 Use this order in every job; omit sections the job does not include. Lead each section with the statement, then the evidence.
 
+0. [U] Executive assessment: one page for the person who signs off the numbers, derived from everything below it. The reviewer adds the judgement and confirms the proposed disposition
 1. What this is (job, posture, model identity, evidence sources, coverage, what was not examined)
 2. Bus matrix and shape
 3. Findings by tier, each with its citation, falsifier and status

@@ -43,10 +43,15 @@ Single-file `report.json` with a stringified visual `config`, a column chart wit
 
 Six client requirements extracted from a notional information strategy document, and two benchmarks. Against the fixture: Total spend YTD and Spend vs prior year match Amount YTD and Amount PY as candidates; Variance vs budget is an exact match and covered; Variance % is defined but not surfaced; Headcount is not feasible (no Employee dimension); Ledger control total is absent as a measure and annotated with the passed T-CTRL-01 when the capture pack is merged. Benchmark B-001 (Spend by supplier, web research) is unconfirmed, so it is classified but not firm and never a gap; the suite confirms it in a copy and checks that it then counts and that the target design proposes DimSupplier. Benchmark B-002 (Days payable outstanding) is out of scope and is listed, not classified.
 
+## Variants built by the suite
+
+- Families: a copy of the PBIP fixture with FactGL cloned as FactGL_B and three budget measures that differ only by an account name. MOD-008 and DAX-007 must each fire once, and the check report must then ask for a performance baseline.
+- Change of ownership: the example requirements with a private equity context and four added requirements for the sponsor and the lender. Adjusted EBITDA and leverage must read as needing sourcing (cost postings, payroll, debt facility) although their dimensions exist; cost postings must rank first because it unlocks two requirements; with `required_data` removed, EBITDA must read as buildable, which is the trap the field closes.
+
 ## Previous version (built by the suite)
 
 The diff case derives a plausible earlier version of the PBIP fixture: single-direction date relationship, no Amount PY measure, Variance % named Variance Pct, trend axis at zero. The diff must report one added measure, one probable rename, one relationship change, one visual formatting change, ambiguous pairs 0 -> 3, and a rule delta of new REL-001, three REL-005 and REP-002 with REP-008 resolved, with the rename absorbed rather than shown as new and resolved DAX findings.
 
 ## Running
 
-`python3 tests/run_regression.py` runs intake cases (policy exclusions, four secret shapes, symlink, zip, incomplete, empty, missing), the core assertions above, capture merge, test generation, maps including an unresolved-relationship case, rules with expected counts, the .bim and legacy fixtures, and validator positive and negative cases. 43 cases; all must pass before the scripts are used on a client file.
+`python3 tests/run_regression.py` runs intake cases (policy exclusions, four secret shapes, symlink, zip, incomplete, empty, missing), the core assertions above, capture merge, test generation, maps including an unresolved-relationship case, rules with expected counts, the .bim and legacy fixtures, and validator positive and negative cases. 46 cases; all must pass before the scripts are used on a client file.

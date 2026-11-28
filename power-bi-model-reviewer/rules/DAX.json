@@ -2,7 +2,7 @@
   "family": "DAX",
   "name": "DAX correctness and style",
   "tier": 1,
-  "ruleset_version": "2.0.0",
+  "ruleset_version": "2.1.0",
   "rules": [
     {
       "id": "DAX-001",
@@ -57,6 +57,17 @@
       "result_type": "CANDIDATE",
       "authority": "Microsoft Learn: DAX: Avoid using FILTER as a filter argument (dax/best-practices/dax-avoid-avoid-filter-as-filter-argument)",
       "interpretation": "Pattern detection from text. A column-level filter or KEEPFILTERS is usually faster; confirm the filter semantics first."
+    },
+    {
+      "id": "DAX-007",
+      "name": "Measure family that differs only by a literal",
+      "handler": "measure_family_by_literal",
+      "threshold": 3,
+      "tier": 3,
+      "default_severity": "review",
+      "result_type": "CANDIDATE",
+      "authority": "Microsoft Learn: Calculation groups (analysis-services/tabular-models/calculation-groups); Kimball: analytical context belongs in dimensions, not in measure names",
+      "interpretation": "Several measures share one expression and differ only in a hard-coded value, so part of the organisation structure is written into the measure list. One base measure filtered by a dimension usually replaces the family; keep a named variant only where a report needs it. Establish equivalence across filter contexts before retiring any."
     }
   ]
 }

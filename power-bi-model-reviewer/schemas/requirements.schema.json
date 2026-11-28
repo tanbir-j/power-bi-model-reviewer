@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "power-bi-model-reviewer/requirements/2.0.0",
+  "$id": "power-bi-model-reviewer/requirements/2.1.0",
   "title": "Requirements and benchmarks",
   "description": "Two lists, kept apart on purpose. `requirements` is what the client asked for, extracted by the reviewer from whatever document the client has. `benchmarks` is what research or model knowledge suggests a function of this kind reports. A benchmark is not a requirement: it counts towards coverage and gaps only once the client has confirmed it applies. Inputs stay flexible; only the KPI is mandatory on either list.",
   "type": "object",
@@ -96,6 +96,20 @@
             "string",
             "null"
           ]
+        },
+        "context": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "who the reporting is for and why now: ownership, sector, stage. For example \"acquired by a private equity sponsor in 2026; leveraged; buy-and-build\". Context decides which audiences the benchmarks are researched for"
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "optional ordered stages of the value chain the KPIs sit on, for example Win, Deliver, Bill, Collect"
         }
       }
     },
@@ -237,6 +251,39 @@
               "null"
             ],
             "description": "optional: what the client would accept as met"
+          },
+          "audience": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "who needs the KPI: management, board_investor, lender, regulator, or the client's own term"
+          },
+          "stage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "optional: the stage of the value chain this KPI sits on; one of source.stages"
+          },
+          "required_data": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the data the KPI needs beyond its dimensions, named by its distinguishing noun: \"cost postings\", \"debtors ledger\", \"budget\". Checked against the fact-type tables in the model"
+          },
+          "feasibility_override": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "BUILDABLE",
+              "NEEDS_SOURCING",
+              null
+            ],
+            "description": "reviewer-confirmed answer where the name-based check is wrong"
           }
         }
       }
@@ -370,6 +417,39 @@
               "null"
             ],
             "description": "the role that commonly owns this KPI elsewhere. Never evidence that the client role of that name owns it"
+          },
+          "audience": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "who needs the KPI: management, board_investor, lender, regulator, or the client's own term"
+          },
+          "stage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "optional: the stage of the value chain this KPI sits on; one of source.stages"
+          },
+          "required_data": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the data the KPI needs beyond its dimensions, named by its distinguishing noun: \"cost postings\", \"debtors ledger\", \"budget\". Checked against the fact-type tables in the model"
+          },
+          "feasibility_override": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "BUILDABLE",
+              "NEEDS_SOURCING",
+              null
+            ],
+            "description": "reviewer-confirmed answer where the name-based check is wrong"
           }
         }
       }

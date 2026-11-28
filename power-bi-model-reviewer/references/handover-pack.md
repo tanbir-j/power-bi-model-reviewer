@@ -4,6 +4,19 @@
 
 Answer the inheritor's four questions with evidence: what is this, what can I trust, what breaks if I change it, what is missing. `scripts/derive_handover.py` produces the derivable parts (`handover.json`, `handover.md`); the reviewer writes the narrative and glossary meanings and carries the caveats into every claim.
 
+## Executive assessment
+
+The report opens with one page for the person who signs off the numbers. The renderer derives it; the reviewer adds two or three sentences of judgement and confirms the proposed disposition.
+
+- Proposed disposition for the model as a whole: `Remodel` where relationships are carrying business logic (fact-to-fact joins, ambiguous filter paths, parallel tables per source system, a tangled shape), `Refine` where the structure is sound and correctness candidates sit within it, `Retain` where none was raised, `Investigate` where the pack is incomplete. It never proposes a rebuild on its own authority.
+- Keep: what the evidence shows is working. Bindings that resolve, requirements already served, measures reconciled.
+- Fix first: the three leading correctness items, stated as candidates until tested.
+- Cannot yet say: the Passport elements that are untested or lack evidence, and what would close them.
+- Missing for the decisions: what can be built now, which missing sources unlock the most, and how many benchmarks are questions for the client.
+- Next step on each ladder.
+
+Nothing on the page is new information. Every line points at a section below it, which is what lets a finance director read one page and a developer check it.
+
 ## Narrative
 
 One page in plain English: what the model is for, what each fact table records and at what grain (state the basis: `OBSERVED` from a description, `INFERRED` from columns and names), which dimensions are conformed, how time works (date table, roles, fiscal calendar), how security works, where the data comes from and how it is refreshed, and what the supplied report shows. Lead with the statement, follow with the evidence reference.
