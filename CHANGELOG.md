@@ -5,6 +5,14 @@
 - Prepare private GitHub repository structure.
 - Add repository security and contribution guidance.
 
+## 0.6.0
+
+- What each page is for: the stated requirements whose measures are bound on it, with their audience. A page that serves none is a question for the owner.
+- Focus sketches: up to three visuals per report drawn before and after, with placeholder shapes, to show where to look first. Proposed, no client data, not a redesign. `build_visual_focus.py`, passed to either renderer with `--focus`.
+- Titles are judged on whether they say what the reader is looking at, not on whether they state a conclusion. A title in a live report is static and the data is not. REP-004 and the report-design reference now say so.
+- The executive assessment gains a line on the report.
+- Regression suite: 47 cases.
+
 ## 0.5.0
 
 - Executive assessment at the top of the `understand` report: a proposed model-level disposition, what to keep, what to fix first, what cannot yet be said, and what is missing for the decisions. Derived from the sections below it; the reviewer confirms it.

@@ -22,7 +22,7 @@ Use only in an organisation-approved commercial AI environment. Do not treat inc
 - Semantic layer and DAX measures, with dependencies
 - Naming and navigation, with a rename map and blast radius
 - Governance and quality smells read from metadata
-- Report pages, visuals, bindings and design
+- Report pages, visuals, bindings and design, with what each page is for and up to three before-and-after sketches
 - Handover: trust ladder, dead objects, change impact
 - Decision coverage against supplied requirements or a researched benchmark, with provenance on every row
 - Build or source: what can be built from the model now, and which missing data unlocks the most
@@ -78,4 +78,4 @@ Do not commit client Power BI extracts, screenshots, data, credentials or genera
 
 ## Status
 
-Version 0.5.0. The pipeline passes its regression suite on synthetic fixtures and has not yet been run on a client model; expect the first real runs to surface TMDL constructs and report patterns the fixtures do not cover.
+Version 0.6.0. The pipeline passes its regression suite on synthetic fixtures and has not yet been run on a client model; expect the first real runs to surface TMDL constructs and report patterns the fixtures do not cover.

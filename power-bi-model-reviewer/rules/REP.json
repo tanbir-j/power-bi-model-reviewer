@@ -2,7 +2,7 @@
   "family": "REP",
   "name": "Report design",
   "tier": 4,
-  "ruleset_version": "2.0.0",
+  "ruleset_version": "2.1.0",
   "rules": [
     {
       "id": "REP-001",
@@ -38,12 +38,12 @@
     },
     {
       "id": "REP-004",
-      "name": "Visual without a title",
+      "name": "Visual without a descriptive title",
       "handler": "missing_title",
       "default_severity": "info",
       "result_type": "CANDIDATE",
-      "authority": "Knaflic: every chart needs a takeaway title; Few: label clearly",
-      "interpretation": "Cards and slicers may not need one. Judgement per visual."
+      "authority": "Few: label clearly, so the reader knows what is shown without working it out",
+      "interpretation": "A descriptive title names the measure, the breakdown and, where they are fixed, the unit and period. It does not state a conclusion: the title is static text and the data changes on every refresh and slicer selection. Cards and slicers may not need one. Judgement per visual."
     },
     {
       "id": "REP-005",

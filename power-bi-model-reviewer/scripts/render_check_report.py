@@ -10,7 +10,7 @@ rule results are rendered as CANDIDATE/OBSERVED with a note that dispositions ar
 written. Every statement is followed by where it comes from. Nothing here re-reads raw artefacts.
 """
 from __future__ import annotations
-import argparse, json
+import argparse, json, os
 from collections import defaultdict
 from pathlib import Path
 
@@ -75,7 +75,7 @@ def performance_baseline(core, results):
     return lines
 
 
-def build_check(core, checks, handover=None, bus_md=None, findings=None, diff_md=None, posture='own-model', job='check'):
+def build_check(core, checks, handover=None, bus_md=None, findings=None, diff_md=None, posture='own-model', job='check', focus_md=None):
     """Return the ordered list of markdown blocks for sections 1-7, the diff section, section 12 and the appendices.
     render_understand_report.py inserts sections 8-11 before section 12."""
     nm = names(core)
@@ -242,6 +242,11 @@ def build_check(core, checks, handover=None, bus_md=None, findings=None, diff_md
             for r in rep:
                 md.append(f"| {r['rule_id']} | {r['message']} | {short_auth(r['authority'])} |")
         md.append('\nCommentary by page type (Few for operational and management pages, Knaflic for executive pages) is written by the reviewer against `references/report-design.md`, anchored to the visual ids above. Where a judgement needs the picture, the falsifier is "supply a render of this page".')
+        if focus_md:
+            md.append('\n### Where to focus (PROPOSED)\n')
+            md.append(focus_md)
+        else:
+            md.append('\nRun `build_visual_focus.py` and pass `--focus` to add what each page is for and up to three before-and-after sketches.')
     else:
         md.append('No report in the pack; the model was checked without its consumers. Bindings, dead-object and blast-radius statements are limited accordingly.')
 
@@ -348,6 +353,16 @@ def build_check(core, checks, handover=None, bus_md=None, findings=None, diff_md
     return md
 
 
+def focus_block(focus_dir, out_path):
+    """The body of visual-focus.md, demoted to sit under section 6, with sketch paths made relative to the report."""
+    if not focus_dir or not (Path(focus_dir) / 'visual-focus.md').exists():
+        return None
+    body = (Path(focus_dir) / 'visual-focus.md').read_text(encoding='utf-8').split('\n', 1)[1]
+    rel = os.path.relpath(Path(focus_dir).resolve(), Path(out_path).resolve().parent).replace(os.sep, '/')
+    body = body.replace('](focus-', '](' + ('' if rel == '.' else rel + '/') + 'focus-')
+    return body.replace('\n### ', '\n##### ').replace('\n## ', '\n#### ').strip()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('core')
@@ -357,6 +372,7 @@ def main():
     ap.add_argument('--maps')
     ap.add_argument('--findings')
     ap.add_argument('--diff')
+    ap.add_argument('--focus', help='directory from build_visual_focus.py')
     ap.add_argument('--posture', default='own-model')
     args = ap.parse_args()
     core = load(args.core)
@@ -365,7 +381,7 @@ def main():
     bus_md = (Path(args.maps) / 'bus-matrix.md').read_text(encoding='utf-8') if args.maps and (Path(args.maps) / 'bus-matrix.md').exists() else None
     findings = (load(args.findings) or {}).get('findings') if args.findings else None
     diff_md = (Path(args.diff) / 'diff.md').read_text(encoding='utf-8') if args.diff and (Path(args.diff) / 'diff.md').exists() else None
-    md = [b for b in build_check(core, checks, handover, bus_md, findings, diff_md, args.posture) if b != '__INSERT_UNDERSTAND__']
+    md = [b for b in build_check(core, checks, handover, bus_md, findings, diff_md, args.posture, focus_md=focus_block(args.focus, args.out)) if b != '__INSERT_UNDERSTAND__']
     Path(args.out).write_text('\n'.join(md) + '\n', encoding='utf-8')
     print(json.dumps({'output': args.out, 'sections': sum(1 for l in md if l.lstrip().startswith('## ')), 'findings_rendered': len(findings) if findings else 0, 'rule_results_rendered': 0 if findings else len(checks.get('results', []))}))
 
