@@ -1,0 +1,125 @@
+{
+  "family": "REP",
+  "name": "Report design",
+  "tier": 4,
+  "ruleset_version": "2.0.0",
+  "rules": [
+    {
+      "id": "REP-001",
+      "name": "Part-to-whole chart type",
+      "handler": "visual_type_in",
+      "types": [
+        "pieChart",
+        "donutChart",
+        "treemap"
+      ],
+      "default_severity": "review",
+      "result_type": "CANDIDATE",
+      "authority": "Few, Information Dashboard Design: avoid pie charts; angle and area are poorly judged",
+      "interpretation": "A bar chart usually communicates the same comparison better. Judgement depends on the message; supply a render to confirm."
+    },
+    {
+      "id": "REP-002",
+      "name": "Value axis does not start at zero",
+      "handler": "axis_not_zero",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Few; Tufte: bar and column axes must start at zero; a truncated line axis exaggerates change",
+      "interpretation": "From the visual definition. For lines this can be deliberate; for bars it misrepresents magnitude."
+    },
+    {
+      "id": "REP-003",
+      "name": "Visual background or border enabled",
+      "handler": "background_or_border",
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Knaflic, Storytelling with Data: declutter; Few: remove non-data ink",
+      "interpretation": "Boxes fragment the page. Grouping is better achieved with white space and alignment."
+    },
+    {
+      "id": "REP-004",
+      "name": "Visual without a title",
+      "handler": "missing_title",
+      "default_severity": "info",
+      "result_type": "CANDIDATE",
+      "authority": "Knaflic: every chart needs a takeaway title; Few: label clearly",
+      "interpretation": "Cards and slicers may not need one. Judgement per visual."
+    },
+    {
+      "id": "REP-005",
+      "name": "Overlapping visuals",
+      "handler": "overlapping_visuals",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Few: alignment and grid; Power BI accessibility guidance on tab order and overlap",
+      "interpretation": "Computed from position rectangles on the same page. Layered by design in some bookmark patterns; confirm."
+    },
+    {
+      "id": "REP-006",
+      "name": "Explicit colour overriding the theme",
+      "handler": "explicit_colours",
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Knaflic: use colour strategically; Few: consistent palette",
+      "interpretation": "Per-data-point colours drift from the theme. Red for a non-alert series is the common case to question."
+    },
+    {
+      "id": "REP-007",
+      "name": "Visual without alt text",
+      "handler": "missing_alt_text",
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "WCAG 2.1 SC 1.1.1; Microsoft Learn: Design Power BI reports for accessibility (power-bi/create-reports/desktop-accessibility-creating-reports)",
+      "interpretation": "Decorative visuals excepted. Screen readers announce the visual type only."
+    },
+    {
+      "id": "REP-008",
+      "name": "Visual bound to a field that does not exist in the model",
+      "handler": "unresolved_binding",
+      "tier": 1,
+      "default_severity": "high",
+      "result_type": "OBSERVED",
+      "authority": "Evidence core binding resolution",
+      "interpretation": "The visual will render an error. Either the pack is incomplete or the field was removed after the report was built."
+    },
+    {
+      "id": "REP-009",
+      "name": "Many visuals on one page",
+      "handler": "visuals_per_page",
+      "threshold": 8,
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Few: a dashboard fits on one screen and is scannable",
+      "interpretation": "Count excludes slicers, text boxes, shapes and images. Density is a judgement; supply a render."
+    },
+    {
+      "id": "REP-010",
+      "name": "Many slicers on one page",
+      "handler": "slicers_per_page",
+      "threshold": 4,
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Few; Power BI performance guidance on slicer count",
+      "interpretation": "Each slicer is a query. A filter pane may serve better."
+    },
+    {
+      "id": "REP-011",
+      "name": "Low contrast in the theme",
+      "handler": "theme_contrast",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "WCAG 2.1 SC 1.4.3 contrast minimum 4.5:1 for text",
+      "interpretation": "Computed from theme foreground and background. Visual-level overrides are not checked."
+    },
+    {
+      "id": "REP-012",
+      "name": "Small font size",
+      "handler": "small_font",
+      "threshold": 9,
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Accessibility: text size; Few: legibility",
+      "interpretation": "From explicit visual font sizes and theme text classes. Screen size and audience matter."
+    }
+  ]
+}

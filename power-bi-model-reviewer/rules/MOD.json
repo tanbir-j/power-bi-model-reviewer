@@ -1,0 +1,71 @@
+{
+  "family": "MOD",
+  "name": "Model structure",
+  "tier": 1,
+  "ruleset_version": "2.0.0",
+  "rules": [
+    {
+      "id": "MOD-001",
+      "name": "Calculated columns present",
+      "handler": "calculated_columns_present",
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Calculated columns vs measures; Data reduction techniques for Import modeling (power-bi/guidance/import-modeling-data-reduction)",
+      "interpretation": "Not a defect. Review each for memory cost, refresh-time semantics and whether the source or a measure should own the logic."
+    },
+    {
+      "id": "MOD-002",
+      "name": "No table marked as a date table",
+      "handler": "no_marked_date_table",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Mark a table as a date table (power-bi/transform-model/desktop-date-tables); Auto date/time guidance (power-bi/guidance/auto-date-time)",
+      "interpretation": "Time-intelligence functions require a contiguous date table; without one marked, results can be silently wrong."
+    },
+    {
+      "id": "MOD-003",
+      "name": "Auto date/time enabled",
+      "handler": "auto_date_time",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Auto date/time guidance (power-bi/guidance/auto-date-time)",
+      "interpretation": "Hidden date tables per date column inflate the model and bypass the modelled calendar."
+    },
+    {
+      "id": "MOD-004",
+      "name": "Key column summarised by default",
+      "handler": "summarised_key_column",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Tabular Editor BPA: Set SummarizeBy to None for numeric columns not intended for aggregation; PBI Inspector: numeric keys should not aggregate",
+      "interpretation": "A key that sums when dropped on a visual produces meaningless numbers. Set summarizeBy to none."
+    },
+    {
+      "id": "MOD-005",
+      "name": "Relationship (foreign key) column visible",
+      "handler": "visible_foreign_key",
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Tabular Editor BPA: Hide foreign keys",
+      "interpretation": "Key columns in the field list invite wrong usage. Hide them or move to a display folder."
+    },
+    {
+      "id": "MOD-006",
+      "name": "User-identifying columns without row-level security",
+      "handler": "user_columns_without_rls",
+      "default_severity": "review",
+      "result_type": "CANDIDATE",
+      "authority": "Microsoft Learn: Row-level security guidance (power-bi/guidance/rls-guidance)",
+      "interpretation": "Column names suggest identity data. Absence of RLS is not a breach on its own; confirm the intended audience."
+    },
+    {
+      "id": "MOD-007",
+      "name": "Text column without sort-by column where an ordinal sibling exists",
+      "handler": "missing_sort_by",
+      "default_severity": "info",
+      "result_type": "CANDIDATE",
+      "authority": "Microsoft Learn: Sort by column (power-bi/create-reports/desktop-sort-by-column)",
+      "interpretation": "Month and period names sort alphabetically unless a sort column is set. Name-based detection; confirm."
+    }
+  ]
+}

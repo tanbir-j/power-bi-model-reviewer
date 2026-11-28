@@ -17,7 +17,7 @@ Also do not commit:
 
 - Use an organisation-approved commercial GPT or Claude environment.
 - Sanitise Power BI Service definitions locally before AI processing.
-- Run `scripts/scan_secrets.py` against candidate text artefacts.
+- Run `scripts/prepare_review_pack.py` on the client's machine before anything is uploaded; analyse only a pack whose manifest status is `READY`.
 - Stop if a suspected secret is detected.
 - Rotate any live credential discovered in source code or an exported definition.
 - Keep client review artefacts outside this repository.

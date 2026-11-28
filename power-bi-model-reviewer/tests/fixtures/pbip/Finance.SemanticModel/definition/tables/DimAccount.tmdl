@@ -1,0 +1,35 @@
+/// Chart of accounts
+table DimAccount
+	lineageTag: t-dimaccount
+
+	column AccountKey
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: AccountKey
+		lineageTag: c-15
+
+	column Account
+		dataType: string
+		sourceColumn: Account
+		lineageTag: c-16
+
+	column Name
+		dataType: string
+		sourceColumn: Name
+		lineageTag: c-17
+
+	column 'Cost Centre'
+		dataType: string
+		sourceColumn: CostCentre
+		lineageTag: c-18
+
+	partition DimAccount = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(ServerName, DatabaseName),
+					Acc = Source{[Schema="dbo",Item="Account"]}[Data],
+					#"Removed Duplicates" = Table.Distinct(Acc, {"AccountKey"})
+				in
+					#"Removed Duplicates"

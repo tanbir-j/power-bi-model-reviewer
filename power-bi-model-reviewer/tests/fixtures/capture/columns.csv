@@ -1,0 +1,9 @@
+[Table],[Name],[DataType],[IsHidden],[IsKey],[SummarizeBy],[SortByColumn],[FormatString],[DisplayFolder],[Type],[Expression]
+FactGL,Amount,Decimal,False,False,Sum,,,,Data,
+FactGL,DateKey,Int64,True,False,None,,,,Data,
+FactGL,PostingDateKey,Int64,False,False,Sum,,,,Data,
+FactGL,AccountKey,Int64,False,False,None,,,,Data,
+FactGL,JournalId,String,False,False,None,,,,Data,
+FactGL,Amount Band,String,False,False,None,,,,Calculated,"IF([Amount] > 0, ""Positive"", ""Other"")"
+DimDate,Date,DateTime,False,True,None,,dd/mm/yyyy,,Calculated,
+ArchivedNotes,Note,String,True,False,None,,,,Data,

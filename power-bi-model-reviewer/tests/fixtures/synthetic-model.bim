@@ -1,0 +1,67 @@
+{
+  "name": "SyntheticFinanceModel",
+  "compatibilityLevel": 1600,
+  "model": {
+    "tables": [
+      {
+        "name": "DimDate",
+        "description": "Calendar dimension",
+        "columns": [
+          {"name":"Date","dataType":"dateTime","description":"Calendar date"},
+          {"name":"Month","dataType":"string"}
+        ],
+        "hierarchies": [{"name":"Calendar","levels":[{"name":"Month","column":"Month","ordinal":0},{"name":"Date","column":"Date","ordinal":1}]}],
+        "partitions": [{"name":"DimDate","mode":"import","source":{"type":"m","expression":"let Source = #table({\"Date\"}, {}) in Source"}}]
+      },
+      {
+        "name": "DimAccount",
+        "columns": [
+          {"name":"AccountKey","dataType":"int64"},
+          {"name":"Account","dataType":"string"}
+        ],
+        "partitions": [{"name":"DimAccount","mode":"import","source":{"type":"m","expression":"let Source = Sql.Database(\"server\", \"db\") in Source"}}]
+      },
+      {
+        "name": "FactGL",
+        "columns": [
+          {"name":"Date","dataType":"dateTime"},
+          {"name":"AccountKey","dataType":"int64"},
+          {"name":"Amount","dataType":"decimal"},
+          {"name":"CalculatedBand","dataType":"string","expression":"IF([Amount] > 0, \"Positive\", \"Other\")"}
+        ],
+        "measures": [
+          {"name":"Revenue","expression":"SUM(FactGL[Amount])","description":"Revenue amount","formatString":"£#,0"},
+          {"name":"Revenue Copy","expression":"SUM(FactGL[Amount])","formatString":"£#,0"},
+          {"name":"Revenue YTD","expression":"TOTALYTD([Revenue], DimDate[Date])","description":"YTD revenue"}
+        ],
+        "partitions": [{"name":"FactGL","mode":"import","source":{"type":"m","expression":"let Source = Sql.Database(\"server\", \"db\") in Source"}}]
+      },
+      {
+        "name": "FactBudget",
+        "columns": [{"name":"Date","dataType":"dateTime"},{"name":"AccountKey","dataType":"int64"},{"name":"Budget","dataType":"decimal"}],
+        "measures": [{"name":"Budget","expression":"SUM(FactBudget[Budget])","description":"Budget amount"}],
+        "partitions": [{"name":"FactBudget","mode":"directQuery","source":{"type":"m","expression":"let Source = Sql.Database(\"server\", \"db\") in Source"}}]
+      },
+      {
+        "name": "BridgeSecurity",
+        "columns": [{"name":"AccountKey","dataType":"int64"},{"name":"UserKey","dataType":"int64"}],
+        "partitions": [{"name":"BridgeSecurity","mode":"import","source":{"type":"m","expression":"let Source = #table({}, {}) in Source"}}]
+      },
+      {
+        "name": "DimUser",
+        "columns": [{"name":"UserKey","dataType":"int64"},{"name":"UPN","dataType":"string"}],
+        "partitions": [{"name":"DimUser","mode":"import","source":{"type":"m","expression":"let Source = #table({}, {}) in Source"}}]
+      }
+    ],
+    "relationships": [
+      {"name":"GL_Date","fromTable":"FactGL","fromColumn":"Date","toTable":"DimDate","toColumn":"Date","fromCardinality":"many","toCardinality":"one","crossFilteringBehavior":"oneDirection","isActive":true},
+      {"name":"Budget_Date","fromTable":"FactBudget","fromColumn":"Date","toTable":"DimDate","toColumn":"Date","fromCardinality":"many","toCardinality":"one","crossFilteringBehavior":"oneDirection","isActive":true},
+      {"name":"GL_Account","fromTable":"FactGL","fromColumn":"AccountKey","toTable":"DimAccount","toColumn":"AccountKey","fromCardinality":"many","toCardinality":"one","crossFilteringBehavior":"oneDirection","isActive":true},
+      {"name":"Budget_Account_Inactive","fromTable":"FactBudget","fromColumn":"AccountKey","toTable":"DimAccount","toColumn":"AccountKey","fromCardinality":"many","toCardinality":"one","crossFilteringBehavior":"oneDirection","isActive":false},
+      {"name":"Security_User_Justified","fromTable":"BridgeSecurity","fromColumn":"UserKey","toTable":"DimUser","toColumn":"UserKey","fromCardinality":"many","toCardinality":"one","crossFilteringBehavior":"both","isActive":true},
+      {"name":"Security_Account","fromTable":"BridgeSecurity","fromColumn":"AccountKey","toTable":"DimAccount","toColumn":"AccountKey","fromCardinality":"many","toCardinality":"many","crossFilteringBehavior":"both","isActive":true},
+      {"name":"GL_Budget_FactToFact","fromTable":"FactGL","fromColumn":"AccountKey","toTable":"FactBudget","toColumn":"AccountKey","fromCardinality":"many","toCardinality":"many","crossFilteringBehavior":"both","isActive":true}
+    ],
+    "roles": [{"name":"Account security","modelPermission":"read","tablePermissions":[{"name":"DimUser","filterExpression":"DimUser[UPN] = USERPRINCIPALNAME()"}]}]
+  }
+}

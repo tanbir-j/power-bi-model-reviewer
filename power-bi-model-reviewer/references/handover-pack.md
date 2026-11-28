@@ -1,0 +1,47 @@
+# Handover pack (understand job)
+
+## Purpose
+
+Answer the inheritor's four questions with evidence: what is this, what can I trust, what breaks if I change it, what is missing. `scripts/derive_handover.py` produces the derivable parts (`handover.json`, `handover.md`); the reviewer writes the narrative and glossary meanings and carries the caveats into every claim.
+
+## Narrative
+
+One page in plain English: what the model is for, what each fact table records and at what grain (state the basis: `OBSERVED` from a description, `INFERRED` from columns and names), which dimensions are conformed, how time works (date table, roles, fiscal calendar), how security works, where the data comes from and how it is refreshed, and what the supplied report shows. Lead with the statement, follow with the evidence reference.
+
+## Glossary
+
+One row per visible measure: name, table, folder, format, the description if present, a derived meaning where the expression matches a recognisable pattern (`Sum of FactGL[Amount]`, `[Total Amount] year to date`, `[A] less [B]`), a plain-English meaning the reviewer writes, and an owner. Every meaning is `INFERRED` until a named owner confirms it; the pack says so on every row rather than in a footnote. Measures with no derivable meaning and no description are the first questions for the owner.
+
+## Trust ladder
+
+Per measure, from evidence only:
+
+| Rung | Evidence required |
+|---|---|
+| `UNDEFINED` | no description |
+| `DEFINED` | a description exists |
+| `TESTED` | a capture-pack test references the measure (orphan checks on its base table count once the reviewer links them) |
+| `RECONCILED` | a control-total test (`T-CTRL-*`) for the measure passed against a stated comparator |
+| `OWNED` | a supplied requirement names an accountable role (or a named owner) for the measure |
+
+The ladder is the honest answer to "what can I trust": most models arrive with everything on the bottom two rungs. The backlog is the plan for moving the material measures up.
+
+## Dead objects
+
+Measures bound to no visual and referenced by no expression; columns in no relationship, hierarchy, sort-by, expression, filter or visual; tables with none of those; hierarchies bound nowhere; shared expressions nothing consumes; hidden pages no bookmark targets. Every entry carries the report-coverage caveat: usage is judged against the supplied reports only. Thin reports, Excel connections, composite models and Analyze-in-Excel users are not in evidence, so "unused" means "unused in what was supplied", and the recommendation is to confirm with the workspace's lineage view before retiring anything. With no report supplied, the list is limited to objects unreferenced within the model and says so.
+
+## Change impact
+
+Per object: what references it directly (DAX, relationships, sort-by, hierarchies, RLS, bindings, filters) and, for measures and the columns they use, the transitive set of dependent measures. Two blast-radius numbers: rename and remove. The table sorted by remove radius is the answer to "what breaks if I change it" and the input to the rename map. Same caveat: a lower bound from the supplied evidence.
+
+## Coverage matrix and gap register
+
+From `benchmark-and-coverage.md`: per KPI in the resolved requirements source, `COVERED`, `DEFINED_NOT_SURFACED`, `ABSENT` or `NOT_FEASIBLE`, with provenance. The gap register is the `ABSENT` and `NOT_FEASIBLE` rows plus the trust-ladder shortfalls, each with what would close it.
+
+## Backlog
+
+Sequence: Stabilise (tier 1 findings, broken bindings, drift), Standardise (descriptions, folders, naming, tests and control totals), Enhance (next rung on each ladder), Extend (gap register). Each item cites its finding or gap id. No dates unless the client supplies capacity.
+
+## Passport
+
+The Model Health Passport (SKILL.md) closes the pack: condition status per element with evidence refs, model identity and hash, adapter and ruleset versions, and the previous passport reference for the delta.

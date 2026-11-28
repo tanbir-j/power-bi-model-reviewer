@@ -1,0 +1,9 @@
+[ID],[Name],[Description],[IsHidden],[DataCategory],[StorageMode]
+1,FactGL,General ledger transaction lines from ERPx at journal-line grain,False,,Import
+2,FactBudget,,False,,DirectQuery
+3,DimDate,Calendar table generated in DAX,False,Time,Import
+4,DimAccount,Chart of accounts,False,,Import
+5,DimUser,,True,,Import
+6,BridgeSecurity,,True,,Import
+7,Time Intelligence,,False,,Import
+8,ArchivedNotes,Old table left behind,True,,Import

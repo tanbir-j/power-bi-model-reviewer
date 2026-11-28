@@ -1,0 +1,93 @@
+/// General ledger transaction lines from ERPx at journal-line grain
+table FactGL
+	lineageTag: t-factgl
+
+	/// Sum of signed ledger amount in GBP
+	measure 'Total Amount' = SUM(FactGL[Amount])
+		formatString: #,0
+		displayFolder: Finance\Base
+		lineageTag: m-1
+
+	measure 'Amount YTD' = ```
+			CALCULATE(
+				[Total Amount],
+				DATESYTD(DimDate[Date])
+			)
+			```
+		formatString: #,0
+		displayFolder: Finance\Time
+		lineageTag: m-2
+
+	measure 'Amount PY' =
+			CALCULATE(
+				[Total Amount],
+				SAMEPERIODLASTYEAR(DimDate[Date])
+			)
+		formatString: #,0
+		displayFolder: Finance\Time
+		lineageTag: m-3
+
+	measure 'Total Amount Copy' = SUM(FactGL[Amount])
+		lineageTag: m-4
+
+	measure 'Variance vs Budget' = [Total Amount] - [Budget Amount]
+		formatString: #,0
+		displayFolder: Finance\Budget
+		lineageTag: m-5
+
+	measure 'Variance %' = IFERROR(([Total Amount] - [Budget Amount]) / [Budget Amount], 0)
+		formatString: 0.0%
+		lineageTag: m-6
+
+	measure 'Line Count' = COUNTROWS(FactGL)
+		lineageTag: m-7
+
+	column Amount
+		dataType: decimal
+		summarizeBy: sum
+		sourceColumn: Amount
+		lineageTag: c-1
+
+		annotation SummarizationSetBy = Automatic
+
+	column DateKey
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: DateKey
+		lineageTag: c-2
+
+	column PostingDateKey
+		dataType: int64
+		summarizeBy: sum
+		sourceColumn: PostingDateKey
+		lineageTag: c-3
+
+	column AccountKey
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: AccountKey
+		lineageTag: c-4
+
+	column JournalId
+		dataType: string
+		sourceColumn: JournalId
+		lineageTag: c-5
+
+	column 'Amount Band' = IF([Amount] > 0, "Positive", "Other")
+		dataType: string
+		isDataTypeInferred
+		lineageTag: c-6
+
+	partition FactGL = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(ServerName, DatabaseName),
+					GL = Source{[Schema="dbo",Item="GL"]}[Data],
+					#"Buffered" = Table.Buffer(GL),
+					#"Changed Type" = Table.TransformColumnTypes(#"Buffered", {{"Amount", Currency.Type}})
+				in
+					#"Changed Type"
+
+	annotation PBI_ResultType = Table

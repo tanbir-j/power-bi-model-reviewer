@@ -1,0 +1,250 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "power-bi-model-reviewer/requirements/1.1.0",
+  "title": "Requirements record (intermediate)",
+  "description": "The one shape every requirements source is extracted into. Inputs are flexible: an information strategy and data lineage document, a KPI list, a deck, a client spreadsheet, a web search. The reviewer extracts rows into this shape; the coverage matcher runs on it. Only kpi and provenance are required so a thin source still yields a usable row.",
+  "type": "object",
+  "required": [
+    "requirements_version",
+    "source",
+    "rows"
+  ],
+  "properties": {
+    "requirements_version": {
+      "type": "string"
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "provenance"
+      ],
+      "properties": {
+        "provenance": {
+          "type": "string",
+          "enum": [
+            "SUPPLIED",
+            "WEB_RESEARCH",
+            "MODEL_KNOWLEDGE"
+          ]
+        },
+        "documents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "description": "information-strategy | data-lineage | kpi-list | deck | spreadsheet | requirements-pack | other"
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "searches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "query",
+              "retrieved_on"
+            ],
+            "properties": {
+              "query": {
+                "type": "string"
+              },
+              "retrieved_on": {
+                "type": "string"
+              },
+              "urls": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the model's declared purpose the requirements were scoped to"
+        },
+        "extracted_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "extracted_on": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "requirement_id",
+          "kpi",
+          "provenance",
+          "basis"
+        ],
+        "properties": {
+          "requirement_id": {
+            "type": "string",
+            "pattern": "^R-[0-9]{3,4}$"
+          },
+          "decision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the decision or action the KPI supports"
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the business question, in the client's words where supplied"
+          },
+          "kpi": {
+            "type": "string",
+            "minLength": 2
+          },
+          "definition": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required_grain": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required_dimensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cadence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "threshold_or_action": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accountable_role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the client role accountable for the KPI or decision, as the client source states it. SUPPLIED rows only. A role, not a person: it survives restructuring and carries no personal information"
+          },
+          "named_owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "optional named person, only where the client source names one and a role alone would not do. SUPPLIED rows only"
+          },
+          "typical_owner_role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "WEB_RESEARCH and MODEL_KNOWLEDGE rows only: the role that commonly owns this KPI elsewhere. Never evidence that the client role of that name owns it"
+          },
+          "source_tier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "statutory",
+              "professional_practice",
+              "common_management_reporting",
+              "vendor",
+              "speculative",
+              null
+            ]
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "SUPPLIED",
+              "WEB_RESEARCH",
+              "MODEL_KNOWLEDGE"
+            ]
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "INFERRED",
+              "PROPOSED"
+            ],
+            "description": "OBSERVED when the source states the KPI; INFERRED when the reviewer derived it from the source; PROPOSED when it comes from research or model knowledge"
+          },
+          "locator": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "page, section, slide, sheet/row or URL in the source"
+          },
+          "matched_measure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "reviewer-confirmed measure name in the model, overriding the matcher"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

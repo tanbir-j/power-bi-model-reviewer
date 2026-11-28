@@ -1,0 +1,23 @@
+model Model
+	culture: en-GB
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-GB
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation PBI_QueryOrder = ["ServerName","DatabaseName","FactGL","FactBudget","DimAccount","DimUser","BridgeSecurity"]
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+ref table FactGL
+ref table FactBudget
+ref table DimDate
+ref table DimAccount
+ref table DimUser
+ref table BridgeSecurity
+ref table 'Time Intelligence'
+
+ref role 'Account security'
+
+ref cultureInfo en-GB

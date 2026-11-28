@@ -1,0 +1,838 @@
+#!/usr/bin/env python3
+"""Regression suite for the Power BI Model Reviewer scripts.
+
+    python3 tests/run_regression.py
+
+Runs the whole pipeline on the fixtures and asserts what each stage must produce. A failure here
+means the scripts cannot be trusted on a client file. No network, no external tools.
+"""
+from __future__ import annotations
+import json, os, shutil, subprocess, sys, tempfile, zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+S = ROOT / 'scripts'
+FX = ROOT / 'tests' / 'fixtures'
+PY = sys.executable
+results = []
+
+
+def run(*args, check=True):
+    p = subprocess.run([PY, *[str(a) for a in args]], capture_output=True, text=True, cwd=str(ROOT))
+    if check and p.returncode not in (0, 2, 3):
+        raise RuntimeError(f'{args[0]} crashed rc={p.returncode}\n{p.stderr}')
+    return p
+
+
+def load(path):
+    return json.loads(Path(path).read_text(encoding='utf-8'))
+
+
+def case(name):
+    def deco(fn):
+        def wrapper():
+            try:
+                fn()
+                results.append((name, 'PASS', ''))
+            except AssertionError as e:
+                results.append((name, 'FAIL', str(e) or 'assertion'))
+            except Exception as e:
+                results.append((name, 'ERROR', f'{type(e).__name__}: {e}'))
+        wrapper.__name__ = fn.__name__
+        CASES.append(wrapper)
+        return wrapper
+    return deco
+
+
+CASES = []
+TMP = Path(tempfile.mkdtemp(prefix='pbi-review-regression-'))
+PK = TMP / 'pack'
+CORE = TMP / 'core.json'
+CORE_CAP = TMP / 'core-capture.json'
+CHECKS = TMP / 'checks.json'
+MAPS = TMP / 'maps'
+
+
+# --------------------------------------------------------------------------- intake
+@case('intake: PBIP folder with shell, cache, settings and image files reaches READY')
+def t_intake_ready():
+    p = run(S / 'prepare_review_pack.py', FX / 'pbip', PK, '--no-gitleaks')
+    m = load(PK / 'manifest.json')
+    assert m['status'] == 'READY', m['status']
+    assert m['counts'].get('EXCLUDED_BY_POLICY') == 9, m['counts']
+    assert m['counts'].get('EXAMINED') == 28, m['counts']
+    assert 'BLOCKED' not in m['counts'] and 'UNEXAMINED' not in m['counts']
+    excluded = {f['path'] for f in m['files'] if f['status'] == 'EXCLUDED_BY_POLICY'}
+    for want in ('Finance.pbip', 'Finance.SemanticModel/definition.pbism', 'Finance.SemanticModel/.platform', 'Finance.SemanticModel/.pbi/cache.abf',
+                 'Finance.SemanticModel/.pbi/localSettings.json', '.gitignore', 'Finance.Report/StaticResources/RegisteredResources/logo.png'):
+        assert want in excluded, f'{want} not excluded by policy'
+    assert m['prepare_script_version'] and m['secret_pattern_set_hash'] and m['inputs_sha256']
+    assert all(f.get('sha256') for f in m['files'])
+    assert (PK / 'sanitised' / 'Finance.SemanticModel' / 'definition' / 'tables' / 'FactGL.tmdl').exists()
+    assert not (PK / 'sanitised' / 'Finance.SemanticModel' / '.pbi').exists()
+
+
+def _secret_case(name, content: bytes):
+    d = TMP / f'secret-{name}'
+    d.mkdir(exist_ok=True)
+    (d / 'definition').mkdir(exist_ok=True)
+    (d / 'definition' / 'expressions.tmdl').write_bytes(content)
+    out = TMP / f'secret-{name}-pack'
+    run(S / 'prepare_review_pack.py', d, out, '--no-gitleaks')
+    m = load(out / 'manifest.json')
+    return m
+
+
+@case('intake: connection-string password blocks the pack and the preview is redacted')
+def t_secret_conn():
+    m = _secret_case('conn', b'expression Src = "Server=finance-sql;Database=ERPx;User Id=svc;Password=Hunter2Hunter2;"\n')
+    assert m['status'] == 'BLOCKED', m['status']
+    assert m['findings'] and 'Hunter2' not in json.dumps(m)
+
+
+@case('intake: private key blocks the pack')
+def t_secret_key():
+    m = _secret_case('key', b'expression Cert = "-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----"\n')
+    assert m['status'] == 'BLOCKED'
+
+
+@case('intake: UTF-16 file with an api key is decoded and blocked')
+def t_secret_utf16():
+    m = _secret_case('utf16', 'expression K = "api_key=abcdefghij1234567890"\n'.encode('utf-16'))
+    assert m['status'] == 'BLOCKED', m['status']
+    assert any(f.get('encoding', '').startswith('utf-16') for f in m['files'])
+
+
+@case('intake: JSON client_secret property blocks the pack')
+def t_secret_json():
+    d = TMP / 'secret-json'
+    d.mkdir(exist_ok=True)
+    (d / 'model.bim').write_text('{"model": {"annotations": [{"name": "x", "value": "{\\"client_secret\\": \\"s3cr3tvalue1234\\"}"}]}}', encoding='utf-8')
+    out = TMP / 'secret-json-pack'
+    run(S / 'prepare_review_pack.py', d, out, '--no-gitleaks')
+    assert load(out / 'manifest.json')['status'] == 'BLOCKED'
+
+
+@case('intake: symlink inside the input is BLOCKED')
+def t_symlink():
+    d = TMP / 'symlink'
+    if d.exists():
+        shutil.rmtree(d)
+    shutil.copytree(FX / 'pbip', d)
+    try:
+        os.symlink('/etc/hostname', d / 'link.tmdl')
+    except OSError:
+        return
+    out = TMP / 'symlink-pack'
+    run(S / 'prepare_review_pack.py', d, out, '--no-gitleaks')
+    m = load(out / 'manifest.json')
+    assert m['status'] == 'BLOCKED' and any(f['status'] == 'BLOCKED' and 'symlink' in f['reason'] for f in m['files'])
+
+
+@case('intake: zip of the PBIP folder reaches READY with the same file set')
+def t_zip():
+    z = TMP / 'fixture.zip'
+    with zipfile.ZipFile(z, 'w') as zf:
+        for p in (FX / 'pbip').rglob('*'):
+            if p.is_file():
+                zf.write(p, p.relative_to(FX / 'pbip').as_posix())
+    out = TMP / 'zip-pack'
+    run(S / 'prepare_review_pack.py', z, out, '--no-gitleaks')
+    m = load(out / 'manifest.json')
+    assert m['status'] == 'READY' and m['counts'].get('EXAMINED') == 28, m['counts']
+
+
+@case('intake: unsupported and binary-under-text files make the pack INCOMPLETE, not READY')
+def t_incomplete():
+    d = TMP / 'incomplete'
+    d.mkdir(exist_ok=True)
+    (d / 'notes.xlsx').write_bytes(b'PK\x03\x04binary')
+    (d / 'model.tmdl').write_bytes(b'\x00\x01\x02\xff\xfe\x00garbage\x00\x00')
+    out = TMP / 'incomplete-pack'
+    run(S / 'prepare_review_pack.py', d, out, '--no-gitleaks')
+    m = load(out / 'manifest.json')
+    assert m['status'] == 'INCOMPLETE', m['status']
+    assert m['counts'].get('UNEXAMINED') == 2, m['counts']
+    assert len(m['warnings']) >= 2
+
+
+@case('intake: empty folder and missing path do not report READY')
+def t_empty_missing():
+    d = TMP / 'empty'
+    d.mkdir(exist_ok=True)
+    run(S / 'prepare_review_pack.py', d, TMP / 'empty-pack', '--no-gitleaks')
+    assert load(TMP / 'empty-pack' / 'manifest.json')['status'] == 'INCOMPLETE'
+    run(S / 'prepare_review_pack.py', TMP / 'does-not-exist', TMP / 'missing-pack', '--no-gitleaks')
+    assert load(TMP / 'missing-pack' / 'manifest.json')['status'] == 'ERROR'
+
+
+# --------------------------------------------------------------------------- evidence core (TMDL + PBIR)
+@case('core: builder refuses a pack that is not READY')
+def t_core_refuses():
+    p = run(S / 'build_evidence_core.py', TMP / 'incomplete-pack', TMP / 'never.json', check=False)
+    assert p.returncode != 0 and 'refusing' in p.stderr and not (TMP / 'never.json').exists()
+
+
+@case('core: TMDL model identity, tables, descriptions and annotations')
+def t_core_model():
+    run(S / 'build_evidence_core.py', PK, CORE)
+    c = load(CORE)
+    m = c['models'][0]
+    assert m['name'] == 'Finance' and m['compatibility_level'] == 1601 and m['definition_sha256'], m
+    assert m['annotations'].get('__PBI_TimeIntelligenceEnabled') == '0'
+    names = {t['name'] for t in c['tables']}
+    assert names == {'FactGL', 'FactBudget', 'DimDate', 'DimAccount', 'DimUser', 'BridgeSecurity', 'Time Intelligence'}, names
+    fact = next(t for t in c['tables'] if t['name'] == 'FactGL')
+    assert fact['description'].startswith('General ledger'), fact['description']
+    assert next(t for t in c['tables'] if t['name'] == 'DimDate')['data_category'] == 'Time'
+    assert next(t for t in c['tables'] if t['name'] == 'DimUser')['is_hidden'] is True
+    roles = {t['name']: t['role_by_topology']['value'] for t in c['tables']}
+    assert roles['FactGL'] == 'fact' and roles['DimAccount'] == 'dimension' and roles['BridgeSecurity'] == 'bridge' and roles['Time Intelligence'] == 'calculation_group', roles
+    assert c['diagnostics'] == [], c['diagnostics']
+    assert c['intake']['inputs_sha256'] == load(PK / 'manifest.json')['inputs_sha256']
+
+
+@case('core: relationships carry endpoints, cardinality, direction, active state, security filtering, ids')
+def t_core_relationships():
+    c = load(CORE)
+    rels = c['relationships']
+    assert len(rels) == 7 and all(r['resolution'] == 'RESOLVED' for r in rels)
+    by = {(r['from_table'], r['from_column'], r['to_table'], r['to_column']): r for r in rels}
+    r = by[('FactGL', 'DateKey', 'DimDate', 'DateKey')]
+    assert r['cross_filtering_behavior'] == 'bothDirections' and r['is_active'] is True and r['from_cardinality'] == 'many' and r['to_cardinality'] == 'one'
+    assert r['from_table_id'] and r['to_table_id'] and r['from_column_id'] and r['to_column_id']
+    assert by[('FactGL', 'PostingDateKey', 'DimDate', 'DateKey')]['is_active'] is False
+    m2m = by[('BridgeSecurity', 'AccountKey', 'DimAccount', 'AccountKey')]
+    assert m2m['from_cardinality'] == 'many' and m2m['to_cardinality'] == 'many'
+    assert by[('BridgeSecurity', 'UserKey', 'DimUser', 'UserKey')]['security_filtering_behavior'] == 'bothDirections'
+    fa = c['filter_analysis']
+    assert fa['directed_cycle'] is False
+    pairs = {(p['from_table'], p['to_table']) for p in fa['ambiguous_pairs']}
+    assert ('DimAccount', 'FactBudget') in pairs, pairs
+
+
+@case('core: measures with multi-line expressions, dependencies, folders and descriptions')
+def t_core_measures():
+    c = load(CORE)
+    ms = {m['name']: m for m in c['measures']}
+    assert set(ms) == {'Total Amount', 'Amount YTD', 'Amount PY', 'Total Amount Copy', 'Variance vs Budget', 'Variance %', 'Line Count', 'Budget Amount'}, set(ms)
+    assert 'DATESYTD' in ms['Amount YTD']['expression'] and '\n' in ms['Amount YTD']['expression'] and '```' not in ms['Amount YTD']['expression']
+    assert 'SAMEPERIODLASTYEAR' in ms['Amount PY']['expression'] and ms['Amount PY']['expression'].startswith('CALCULATE(')
+    assert ms['Total Amount']['description'].startswith('Sum of signed') and ms['Total Amount']['display_folder'] == 'Finance\\Base'
+    dep_names = {x['name'] for x in c['measures'] if x['id'] in ms['Variance vs Budget']['measure_dependencies']}
+    assert dep_names == {'Total Amount', 'Budget Amount'}, dep_names
+    assert len(ms['Total Amount']['column_dependencies']) == 1 and ms['Total Amount']['unresolved_references'] == []
+    assert len(ms['Line Count']['table_dependencies']) == 1
+    assert all(m['table_id'] for m in c['measures'])
+
+
+@case('core: calculated column, calculated table, calculation group, hierarchy, partitions, roles, cultures')
+def t_core_objects():
+    c = load(CORE)
+    cc = c['calculated_columns']
+    assert len(cc) == 1 and cc[0]['name'] == 'Amount Band' and cc[0]['expression'].startswith('IF([Amount]') and cc[0]['data_type'] == 'string'
+    assert len(c['calculated_tables']) == 1 and c['calculated_tables'][0]['table'] == 'DimDate' and 'CALENDAR' in c['calculated_tables'][0]['expression']
+    cg = c['calculation_groups'][0]
+    assert cg['table'] == 'Time Intelligence' and [i['name'] for i in cg['items']] == ['Current', 'YTD', 'PY'] and cg['precedence'] == 1
+    assert 'SAMEPERIODLASTYEAR' in cg['items'][2]['expression']
+    h = c['hierarchies'][0]
+    assert h['table'] == 'DimDate' and h['name'] == 'Calendar' and [l['column'] for l in h['levels']] == ['Year', 'Month'] and h['kind'] == 'EXPLICIT'
+    parts = {p['table']: p for p in c['partitions']}
+    assert len(parts) == 7 and parts['DimDate']['source_type'] == 'calculated' and parts['FactBudget']['mode'] == 'directQuery'
+    assert 'Table.Buffer' in parts['FactGL']['expression'] and '```' not in parts['DimDate']['expression']
+    role = c['roles'][0]
+    assert role['name'] == 'Account security' and role['model_permission'] == 'read' and role['table_permissions'][0]['table'] == 'DimUser'
+    assert 'USERPRINCIPALNAME' in role['table_permissions'][0]['filter_expression'] and len(role['table_permissions'][0]['column_dependencies']) == 1
+    assert c['models'][0].get('cultures') and c['models'][0]['cultures'][0]['has_linguistic_metadata']
+    cols = {(x['table'], x['name']): x for x in c['columns']}
+    assert len(cols) == 25
+    assert cols[('DimDate', 'Month')]['sort_by_column'] == 'MonthNumber' and cols[('DimDate', 'Date')]['is_key'] is True
+    assert cols[('FactGL', 'DateKey')]['is_hidden'] is True and cols[('FactGL', 'PostingDateKey')]['summarize_by'] == 'sum'
+    assert cols[('FactGL', 'Amount')]['annotations'].get('SummarizationSetBy') == 'Automatic'
+
+
+@case('core: queries, features and derived sources')
+def t_core_queries():
+    c = load(CORE)
+    qs = {q['name']: q for q in c['queries']}
+    assert qs['ServerName']['kind'] == 'parameter' and qs['GL Staging']['kind'] == 'shared_expression' and qs['FactGL/FactGL']['kind'] == 'partition_source'
+    assert qs['DimDate/DimDate']['language'] == 'DAX' and qs['FactGL/FactGL']['language'] == 'M'
+    assert set(qs['GL Staging']['features']) >= {'remove_errors', 'hardcoded_date'}
+    assert 'table_buffer' in qs['FactGL/FactGL']['features'] and 'table_distinct' in qs['DimAccount/DimAccount']['features']
+    assert len(qs['FactGL/FactGL']['referenced_query_ids']) == 2
+    src = {s['connector']: s for s in c['sources']}
+    assert set(src) == {'Sql.Database', 'Excel.Workbook', 'SharePoint.Files'}, set(src)
+    assert src['Sql.Database']['argument_is_parameter'] is True and src['Sql.Database']['first_argument'] == 'ServerName' and len(src['Sql.Database']['used_by_query_ids']) == 5
+    assert src['SharePoint.Files']['argument_is_parameter'] is False
+    assert all(s['basis'] == 'DERIVED' for s in c['sources'])
+
+
+@case('core: PBIR pages, visuals, positions, formatting, bindings, filters, bookmarks, theme')
+def t_core_pbir():
+    c = load(CORE)
+    pages = {p['name']: p for p in c['report_pages']}
+    assert set(pages) == {'overview', 'tooltipPage'}
+    assert pages['overview']['display_name'] == 'Management Overview' and pages['overview']['visual_count'] == 5 and pages['overview']['order'] == 0
+    assert pages['tooltipPage']['hidden'] is True and pages['tooltipPage']['page_type'] == 'Tooltip'
+    vs = {v['name']: v for v in c['report_visuals']}
+    assert len(vs) == 6 and vs['trendLine']['visual_type'] == 'lineChart' and vs['trendLine']['position']['width'] == 880
+    f = vs['trendLine']['formatting']
+    assert f['value_axis_start'] == 500000 and f['background_shown'] is True and f['border_shown'] is True and f['data_labels_shown'] is True
+    assert f['explicit_colours'][0]['colour'] == '#FF0000'
+    assert vs['cardTotal']['formatting']['alt_text'].startswith('Card showing') and vs['cardTotal']['formatting']['title_text'] == 'Total spend, YTD'
+    assert vs['cardTotal']['formatting']['font_sizes'] == [28]
+    bs = c['report_bindings']
+    assert len(bs) == 12 and sum(1 for b in bs if b['resolution'] == 'UNRESOLVED') == 1
+    un = next(b for b in bs if b['resolution'] == 'UNRESOLVED')
+    assert un['property'] == 'Does Not Exist' and un['visual'] == 'budgetTable'
+    hl = next(b for b in bs if b['kind'] == 'hierarchy_level')
+    assert hl['hierarchy'] == 'Calendar' and hl['level'] == 'Month' and hl['resolved_object_id'] == c['hierarchies'][0]['id']
+    agg = next(b for b in bs if b['kind'] == 'aggregation')
+    assert agg['function'] == 0 and agg['resolution'] == 'RESOLVED'
+    measure_ids = {m['id'] for m in c['measures']}
+    assert all(b['resolved_object_id'] in measure_ids for b in bs if b['kind'] == 'measure' and b['resolution'] == 'RESOLVED')
+    assert {fl['level'] for fl in c['report_filters']} == {'report', 'page', 'visual'} and all(fl['resolution'] == 'RESOLVED' for fl in c['report_filters'])
+    assert c['report_bookmarks'][0]['target_page'] == 'overview'
+    assert len(c['report_themes'][0]['data_colors']) == 8 and c['reports'][0]['custom_theme'] == 'ContosoFinance'
+    assert c['reports'][0]['dataset_reference']['byPath']['path'].endswith('Finance.SemanticModel')
+
+
+@case('core: evidence refs point at real files and lines')
+def t_core_evidence():
+    c = load(CORE)
+    san = PK / 'sanitised'
+    for section in ('tables', 'columns', 'measures', 'relationships', 'report_visuals', 'report_bindings'):
+        for rec in c[section]:
+            assert rec['evidence'], f'{section} record without evidence'
+            for e in rec['evidence']:
+                assert (san / e['file']).exists(), e['file']
+    m = next(x for x in c['measures'] if x['name'] == 'Amount YTD')
+    line = int(m['evidence'][0]['locator'].split(':')[1])
+    text = (san / m['evidence'][0]['file']).read_text(encoding='utf-8').splitlines()[line - 1]
+    assert "measure 'Amount YTD'" in text, text
+
+
+@case('core: capture pack merges statistics, adds deployed-only objects and records drift')
+def t_core_capture():
+    run(S / 'build_evidence_core.py', PK, CORE_CAP, '--capture', FX / 'capture')
+    c = load(CORE_CAP)
+    assert len(c['tables']) == 8 and 'ArchivedNotes' in {t['name'] for t in c['tables']}
+    assert len(c['measures']) == 9 and len(c['relationships']) == 8
+    fact = next(t for t in c['tables'] if t['name'] == 'FactGL')
+    assert fact['statistics']['row_count'] == 2450000 and fact['capture']['storagemode'] == 'Import'
+    jid = next(x for x in c['columns'] if x['name'] == 'JournalId')
+    assert jid['statistics']['cardinality'] == 2450000 and jid['statistics']['dictionary_size'] == 61000000
+    rt = {r['test_id']: r for r in c['runtime_evidence']}
+    assert rt['T-REL-03-ORPHANS']['status'] == 'FAIL' and rt['T-REL-03-ORPHANS']['result'] == '417'
+    assert any('capture' in (d.get('file') or '') and 'ArchivedNotes' in json.dumps(d) for d in c['diagnostics'])
+    ta = next(m for m in c['measures'] if m['name'] == 'Total Amount')
+    assert len(ta['evidence']) == 2 and 'measures.csv' in ta['evidence'][1]['file']
+    cap = next(a for a in c['adapters'] if a['adapter'] == 'capture-pack')
+    assert cap['coverage_status'] == 'FULL_BY_ADAPTER' and cap['added']['tables'] == 1
+
+
+@case('capture tests: generator emits one orphan and one blank-key test per relationship plus key and date tests')
+def t_tests_generator():
+    out = TMP / 'tests.dax'
+    run(S / 'generate_capture_tests.py', CORE, out)
+    dax = out.read_text(encoding='utf-8')
+    assert dax.count('"test_id", "T-REL-') == 13 and 'T-REL-07-M2M-OVERLAP' in dax
+    assert 'T-KEY-01-UNIQUE' in dax and 'T-DATE-01-GAPS' in dax and 'T-DATE-01-DUPDATES' in dax
+    assert '[__r]' not in dax and 'EVALUATE\nUNION(' in dax
+    assert "LOOKUPVALUE('DimDate'[DateKey], 'DimDate'[DateKey], 'FactGL'[DateKey])" in dax
+    assert 'T-CTRL-01' in dax
+
+
+# --------------------------------------------------------------------------- handover
+@case('handover: dead objects, change impact, trust ladder, glossary meanings and rename map derive from the core')
+def t_handover():
+    out = TMP / 'handover'
+    run(S / 'derive_handover.py', CORE, out)
+    h = load(out / 'handover.json')
+    assert h['report_coverage'] == 'SUPPLIED'
+    dead = {(d['kind'], d['name']) for d in h['dead_objects']}
+    assert dead >= {('measure', '[Total Amount Copy]'), ('measure', '[Variance %]'), ('column', 'DimUser[Name]'), ('column', 'FactGL[JournalId]'), ('column', 'FactGL[Amount Band]'),
+                    ('query', 'GL Staging'), ('page', 'Account tooltip')}, dead
+    assert ('measure', '[Total Amount]') not in dead and ('measure', '[Budget Amount]') not in dead and ('column', 'DimDate[Date]') not in dead
+    assert all(d['caveat'] for d in h['dead_objects'])
+    imp = h['change_impact']
+    assert imp[0]['kind'] == 'table' and imp[0]['name'] == 'FactGL'
+    ta = next(x for x in imp if x['name'] == '[Total Amount]')
+    assert set(ta['transitive_measures']) == {'[Amount YTD]', '[Amount PY]', '[Variance vs Budget]', '[Variance %]'}, ta['transitive_measures']
+    assert any(r['kind'] == 'visual' for r in ta['direct_references']) and any(r['via'] == 'filter' for r in ta['direct_references'])
+    amt = next(x for x in imp if x['name'] == 'FactGL[Amount]')
+    assert '[Amount YTD]' in amt['transitive_measures'] and amt['blast_radius']['remove'] >= 6
+    ladder = {l['name']: l['rung'] for l in h['trust_ladder']}
+    assert ladder['[Total Amount]'] == 'DEFINED' and ladder['[Amount YTD]'] == 'UNDEFINED'
+    gl = {g['name']: g for g in h['glossary_stubs']}
+    assert gl['Amount YTD']['derived_meaning'] == '[Total Amount] year to date' and gl['Variance vs Budget']['derived_meaning'] == '[Total Amount] less [Budget Amount]'
+    assert gl['Total Amount']['derived_meaning'] == 'Sum of FactGL[Amount]' and gl['Variance %']['derived_meaning'] is None and gl['Line Count']['derived_meaning'] == 'Row count of FactGL'
+    assert 'Management Overview / cardTotal' in gl['Total Amount']['used_in'] and gl['Total Amount']['plain_english'] is None and gl['Total Amount']['status'] == 'INFERRED'
+    rm = {(r['kind'], r['current']): r for r in h['rename_map']}
+    assert rm[('measure', '[Total Amount Copy]')]['proposed'] is None
+    assert rm[('column', 'FactGL[PostingDateKey]')]['prefer_description_or_folder'] is True
+    assert (out / 'handover.md').read_text(encoding='utf-8').count('## ') == 5
+
+
+@case('handover: capture merge moves a control-tested measure to RECONCILED and proposes a prefix for the drifted table')
+def t_handover_capture():
+    out = TMP / 'handover-capture'
+    run(S / 'derive_handover.py', CORE_CAP, out)
+    h = load(out / 'handover.json')
+    ladder = {l['name']: l for l in h['trust_ladder']}
+    assert ladder['[Total Amount]']['rung'] == 'RECONCILED' and ladder['[Total Amount]']['control_totals_passed'] == ['T-CTRL-01']
+    assert any(r['current'] == 'ArchivedNotes' and r['proposed'] == 'FactArchivedNotes' for r in h['rename_map'])
+    assert ('measure', '[Orphan Measure]') in {(d['kind'], d['name']) for d in h['dead_objects']}
+
+
+@case('handover: with no report supplied, coverage is NONE and dead-object reasons do not mention visuals')
+def t_handover_no_report():
+    out = TMP / 'handover-bim'
+    if not (TMP / 'bim-core.json').exists():
+        src = TMP / 'bim-src'
+        src.mkdir(exist_ok=True)
+        shutil.copy(FX / 'synthetic-model.bim', src / 'model.bim')
+        run(S / 'prepare_review_pack.py', src, TMP / 'bim-pack', '--no-gitleaks')
+        run(S / 'build_evidence_core.py', TMP / 'bim-pack', TMP / 'bim-core.json')
+    run(S / 'derive_handover.py', TMP / 'bim-core.json', out)
+    h = load(out / 'handover.json')
+    assert h['report_coverage'] == 'NONE' and 'no report was supplied' in h['caveat']
+    assert all('visual' not in d['reason'] for d in h['dead_objects'] if d['kind'] == 'measure')
+
+
+# --------------------------------------------------------------------------- maps
+@case('maps: all outputs written; bus matrix, shape, unresolved binding and filter directions rendered')
+def t_maps():
+    run(S / 'generate_maps.py', CORE, MAPS)
+    files = {p.name for p in MAPS.iterdir()}
+    assert files >= {'bus-matrix.md', 'bus-matrix.json', 'model-topology.mmd', 'filter-propagation.mmd', 'hierarchies.mmd', 'date-roles.mmd', 'query-lineage.mmd', 'dax-dependencies.mmd', 'report-bindings.mmd', 'model-graph.json'}, files
+    bm = load(MAPS / 'bus-matrix.json')
+    assert bm['shape']['value'] == 'TANGLED' and bm['shape']['ambiguous_pairs'] == 3 and bm['shape']['fact_count'] == 2
+    conformed = {d['name']: d['conformed_across'] for d in bm['dimensions']}
+    assert conformed['DimDate'] == 2 and conformed['DimAccount'] == 2
+    md = (MAPS / 'bus-matrix.md').read_text(encoding='utf-8')
+    assert '| FactGL |' in md and 'active/bidi, inactive' in md and 'Bridges: BridgeSecurity' in md
+    topo = (MAPS / 'model-topology.mmd').read_text(encoding='utf-8')
+    assert '<-->' in topo and '-.->' in topo and '<br/>' in topo and 'many:many' in topo
+    flow = (MAPS / 'filter-propagation.mmd').read_text(encoding='utf-8')
+    assert 'both directions' in flow and 'inactive' in flow and 'RLS both' in flow
+    rb = (MAPS / 'report-bindings.mmd').read_text(encoding='utf-8')
+    assert 'UNRESOLVED' in rb and 'Does_Not_Exist' in rb
+    graph = load(MAPS / 'model-graph.json')
+    assert all(n.get('evidence') is not None for n in graph['nodes'] if n['kind'] in ('table', 'measure', 'visual'))
+    assert 'date table' in (MAPS / 'date-roles.mmd').read_text(encoding='utf-8')
+    assert 'parameter' in (MAPS / 'query-lineage.mmd').read_text(encoding='utf-8')
+
+
+@case('maps and core: missing table renders as unresolved placeholder, REL-006 fires, never dropped')
+def t_unresolved():
+    d = TMP / 'missing-dim'
+    if d.exists():
+        shutil.rmtree(d)
+    shutil.copytree(FX / 'pbip', d)
+    (d / 'Finance.SemanticModel' / 'definition' / 'tables' / 'DimAccount.tmdl').unlink()
+    pk = TMP / 'missing-dim-pack'
+    run(S / 'prepare_review_pack.py', d, pk, '--no-gitleaks')
+    core = TMP / 'missing-dim-core.json'
+    run(S / 'build_evidence_core.py', pk, core)
+    c = load(core)
+    assert c['summary']['unresolved_relationships'] == 3 and len(c['relationships']) == 7
+    maps = TMP / 'missing-dim-maps'
+    run(S / 'generate_maps.py', core, maps)
+    topo = (maps / 'model-topology.mmd').read_text(encoding='utf-8')
+    assert 'UNRESOLVED' in topo and topo.count('unresolved_DimAccount') >= 3
+    chk = TMP / 'missing-dim-checks.json'
+    run(S / 'run_structural_checks.py', core, ROOT / 'rules', chk)
+    ids = [r['rule_id'] for r in load(chk)['results']]
+    assert ids.count('REL-006') == 3 and ids.count('REP-008') >= 3, ids
+
+
+# --------------------------------------------------------------------------- rules
+@case('rules: seeded risks produce the expected CANDIDATE/OBSERVED results with tier and authority')
+def t_rules():
+    run(S / 'run_structural_checks.py', CORE, ROOT / 'rules', CHECKS)
+    d = load(CHECKS)
+    assert d['skipped'] == [], d['skipped']
+    rs = d['results']
+    assert all(r['result_type'] in ('CANDIDATE', 'OBSERVED') for r in rs)
+    assert all(r['authority'] and r['tier'] in (1, 2, 3, 4) and r['evidence_refs'] for r in rs)
+    ids = [r['rule_id'] for r in rs]
+    expect = {'REL-001': 3, 'REL-002': 1, 'REL-003': 1, 'REL-005': 3, 'REL-008': 1, 'REL-009': 1, 'DAX-001': 1, 'DAX-002': 1, 'DAX-005': 1, 'MOD-001': 1,
+              'MOD-004': 1, 'MOD-005': 2, 'PERF-001': 1, 'PERF-003': 1, 'PQ-001': 1, 'GOV-004': 1, 'GOV-005': 1, 'GOV-006': 1, 'NAV-002': 1, 'NAV-004': 1,
+              'REP-001': 1, 'REP-002': 1, 'REP-003': 1, 'REP-005': 2, 'REP-006': 1, 'REP-008': 1}
+    for k, n in expect.items():
+        assert ids.count(k) == n, f'{k}: expected {n}, got {ids.count(k)}'
+    for absent in ('REL-004', 'REL-006', 'REL-007', 'MOD-002', 'MOD-003', 'MOD-006', 'DAX-004', 'PERF-002', 'GOV-008', 'REP-010', 'REP-011'):
+        assert absent not in ids, absent
+    mod4 = [r for r in rs if r['rule_id'] == 'MOD-004']
+    assert any('PostingDateKey' in r['message'] for r in mod4)
+    rep8 = next(r for r in rs if r['rule_id'] == 'REP-008')
+    assert rep8['tier'] == 1 and rep8['severity'] == 'high'
+    rel5 = [r for r in rs if r['rule_id'] == 'REL-005']
+    assert all(r.get('paths') for r in rel5)
+    ta = next(r for r in rs if r['rule_id'] == 'DAX-001')
+    assert len(ta['affected_object_ids']) == 2
+
+
+@case('rules: capture statistics enable PERF-002, PERF-004 and GOV-008')
+def t_rules_capture():
+    out = TMP / 'checks-capture.json'
+    run(S / 'run_structural_checks.py', CORE_CAP, ROOT / 'rules', out)
+    ids = [r['rule_id'] for r in load(out)['results']]
+    assert 'PERF-002' in ids and 'GOV-008' in ids and 'DAX-004' not in ids, ids
+
+
+@case('rules: family subset runs only those families')
+def t_rules_subset():
+    out = TMP / 'checks-rel.json'
+    run(S / 'run_structural_checks.py', CORE, ROOT / 'rules', out, '--families', 'REL')
+    assert {r['family'] for r in load(out)['results']} == {'REL'}
+
+
+# --------------------------------------------------------------------------- other fixtures
+@case('bim: TMSL fixture runs end to end')
+def t_bim():
+    src = TMP / 'bim-src'
+    src.mkdir(exist_ok=True)
+    shutil.copy(FX / 'synthetic-model.bim', src / 'model.bim')
+    pk = TMP / 'bim-pack'
+    run(S / 'prepare_review_pack.py', src, pk, '--no-gitleaks')
+    core = TMP / 'bim-core.json'
+    run(S / 'build_evidence_core.py', pk, core)
+    c = load(core)
+    assert c['models'][0]['format'] == 'tmsl' and len(c['tables']) == 6 and len(c['relationships']) == 7 and all(r['resolution'] == 'RESOLVED' for r in c['relationships'])
+    assert c['measures'] and c['roles'] and c['hierarchies'] and c['partitions']
+    chk = TMP / 'bim-checks.json'
+    run(S / 'run_structural_checks.py', core, ROOT / 'rules', chk)
+    assert load(chk)['skipped'] == []
+    run(S / 'generate_maps.py', core, TMP / 'bim-maps')
+
+
+@case('legacy report: single-file report.json with stringified config yields pages, visuals, bindings and formatting')
+def t_legacy():
+    pk = TMP / 'legacy-pack'
+    run(S / 'prepare_review_pack.py', FX / 'legacy-report', pk, '--no-gitleaks')
+    core = TMP / 'legacy-core.json'
+    run(S / 'build_evidence_core.py', pk, core)
+    c = load(core)
+    assert len(c['report_pages']) == 1 and c['report_pages'][0]['display_name'] == 'Legacy page'
+    v = c['report_visuals'][0]
+    assert v['visual_type'] == 'columnChart' and v['position']['width'] == 400 and v['formatting']['title_text'] == 'Spend by account' and v['formatting']['value_axis_start'] == 100
+    assert {(b['kind'], b['entity'], b['property']) for b in c['report_bindings']} == {('column', 'DimAccount', 'Name'), ('measure', 'FactGL', 'Total Amount')}
+    assert any(a['adapter'] == 'pbir-legacy-report-json' and a['coverage_status'] == 'PARTIAL' for a in c['adapters'])
+    chk = TMP / 'legacy-checks.json'
+    run(S / 'run_structural_checks.py', core, ROOT / 'rules', chk)
+    rep2 = [r for r in load(chk)['results'] if r['rule_id'] == 'REP-002']
+    assert rep2 and rep2[0]['severity'] == 'high'
+
+
+# --------------------------------------------------------------------------- coverage
+@case('coverage: example requirements classify against the fixture with provenance, candidates and control evidence')
+def t_coverage():
+    out = TMP / 'coverage'
+    run(S / 'match_coverage.py', CORE_CAP, ROOT / 'templates' / 'requirements.example.json', out)
+    c = load(out / 'coverage.json')
+    assert c['status'] == 'OK' and c['requirements_provenance'] == 'SUPPLIED' and c['report_coverage'] == 'SUPPLIED'
+    rows = {r['requirement_id']: r for r in c['rows']}
+    assert rows['R-001']['status'] == 'COVERED' and rows['R-001']['matched_measure'] == '[Amount YTD]' and rows['R-001']['match_confidence'] == 'CANDIDATE'
+    assert rows['R-002']['status'] == 'COVERED' and rows['R-002']['match_basis'] == 'EXACT_NAME' and 'overview / budgetTable' in rows['R-002']['surfaced_in']
+    assert rows['R-003']['status'] == 'DEFINED_NOT_SURFACED'
+    assert rows['R-004']['matched_measure'] == '[Amount PY]' and rows['R-004']['match_score'] == 1.0
+    assert rows['R-005']['status'] == 'NOT_FEASIBLE' and rows['R-005']['missing_dimensions'] == ['Employee']
+    assert rows['R-006']['status'] == 'ABSENT' and rows['R-006']['control_evidence'][0]['test_id'] == 'T-CTRL-01'
+    assert rows['R-007']['status'] == 'NOT_FEASIBLE' and rows['R-007']['provenance'] == 'WEB_RESEARCH' and rows['R-007']['basis'] == 'PROPOSED'
+    assert all(r['provenance'] and r['basis'] for r in c['rows'])
+    assert all(r['accountable_role'] and not r['typical_owner_role'] for r in c['rows'] if r['provenance'] == 'SUPPLIED')
+    assert rows['R-007']['typical_owner_role'] == 'Procurement lead' and rows['R-007']['accountable_role'] is None and 'typical: Procurement lead' in (out / 'coverage.md').read_text(encoding='utf-8')
+    assert set(c['unconfirmed_matches']) == {'R-001', 'R-004'}
+    md = (out / 'coverage.md').read_text(encoding='utf-8')
+    assert 'Requirements provenance: **SUPPLIED**' in md and 'Information Strategy and Data Lineage' in md and 'benchmark unconfirmed' in md
+
+
+@case('coverage: reviewer-confirmed match overrides the matcher; no report means COVERED cannot be claimed; bad file is rejected')
+def t_coverage_edges():
+    req = load(ROOT / 'templates' / 'requirements.example.json')
+    req['rows'][0]['matched_measure'] = 'Total Amount'
+    p = TMP / 'req-confirmed.json'
+    p.write_text(json.dumps(req), encoding='utf-8')
+    run(S / 'match_coverage.py', CORE, p, TMP / 'coverage-confirmed')
+    r = {x['requirement_id']: x for x in load(TMP / 'coverage-confirmed' / 'coverage.json')['rows']}
+    assert r['R-001']['matched_measure'] == '[Total Amount]' and r['R-001']['match_basis'] == 'REVIEWER_CONFIRMED' and r['R-001']['match_confidence'] == 'CONFIRMED'
+    run(S / 'match_coverage.py', TMP / 'bim-core.json', ROOT / 'templates' / 'requirements.example.json', TMP / 'coverage-bim')
+    cb = load(TMP / 'coverage-bim' / 'coverage.json')
+    assert cb['report_coverage'] == 'NONE' and cb['counts']['COVERED'] == 0 and any(x['note'] for x in cb['rows'] if x['matched_measure'])
+    bad = {'requirements_version': '1.0.0', 'source': {'provenance': 'SUPPLIED'}, 'rows': [{'requirement_id': 'R-1', 'kpi': 'x', 'provenance': 'GUESS', 'basis': 'OBSERVED'}]}
+    pb = TMP / 'req-bad.json'
+    pb.write_text(json.dumps(bad), encoding='utf-8')
+    res = run(S / 'match_coverage.py', CORE, pb, TMP / 'coverage-bad')
+    assert res.returncode == 2 and 'INVALID_REQUIREMENTS' in res.stdout
+    inferred = load(ROOT / 'templates' / 'requirements.example.json')
+    inferred['rows'][-1]['accountable_role'] = 'Head of Procurement'
+    pi = TMP / 'req-inferred-owner.json'
+    pi.write_text(json.dumps(inferred), encoding='utf-8')
+    res2 = run(S / 'match_coverage.py', CORE, pi, TMP / 'coverage-inferred-owner')
+    assert res2.returncode == 2 and 'SUPPLIED rows only' in res2.stdout, 'a researched row must not assign ownership at the client'
+
+
+# --------------------------------------------------------------------------- diff and renderer
+def _previous_fixture():
+    d = TMP / 'previous'
+    if d.exists():
+        return d
+    shutil.copytree(FX / 'pbip', d)
+    rel = d / 'Finance.SemanticModel' / 'definition' / 'relationships.tmdl'
+    rel.write_text(rel.read_text(encoding='utf-8').replace('relationship 1a2b3c4d-0000-0000-0000-000000000001\n\tcrossFilteringBehavior: bothDirections\n', 'relationship 1a2b3c4d-0000-0000-0000-000000000001\n'), encoding='utf-8')
+    fg = d / 'Finance.SemanticModel' / 'definition' / 'tables' / 'FactGL.tmdl'
+    t = fg.read_text(encoding='utf-8')
+    start, end = t.index("\tmeasure 'Amount PY' ="), t.index("\tmeasure 'Total Amount Copy'")
+    t = t[:start] + t[end:]
+    t = t.replace("measure 'Variance %' =", "measure 'Variance Pct' =")
+    fg.write_text(t, encoding='utf-8')
+    vis = d / 'Finance.Report' / 'definition' / 'pages' / 'overview' / 'visuals' / 'trendLine' / 'visual.json'
+    vis.write_text(vis.read_text(encoding='utf-8').replace('"start":{"expr":{"Literal":{"Value":"500000L"}}},', ''), encoding='utf-8')
+    return d
+
+
+@case('diff: a previous version of the model yields added, changed and renamed objects and a rule delta')
+def t_diff():
+    d = _previous_fixture()
+    pk = TMP / 'previous-pack'
+    run(S / 'prepare_review_pack.py', d, pk, '--no-gitleaks')
+    pcore = TMP / 'previous-core.json'
+    run(S / 'build_evidence_core.py', pk, pcore)
+    pchecks = TMP / 'previous-checks.json'
+    run(S / 'run_structural_checks.py', pcore, ROOT / 'rules', pchecks)
+    out = TMP / 'diff'
+    run(S / 'diff_evidence_cores.py', pcore, CORE, out, '--previous-checks', pchecks, '--current-checks', CHECKS)
+    dj = load(out / 'diff.json')
+    assert dj['identity']['same_model_name'] and dj['identity']['definition_changed']
+    m = dj['sections']['measures']
+    assert [a['label'] for a in m['added']] == ['[Amount PY]'] and m['removed'] == []
+    assert m['probable_renames'] and m['probable_renames'][0]['from'] == '[Variance Pct]' and m['probable_renames'][0]['to'] == '[Variance %]'
+    r = dj['sections']['relationships']['changed']
+    assert len(r) == 1 and r[0]['changes']['cross_filtering_behavior'] == {'before': 'oneDirection', 'after': 'bothDirections'}
+    v = dj['sections']['report_visuals']['changed']
+    assert len(v) == 1 and v[0]['changes'].get('formatting.value_axis_start') == {'before': None, 'after': 500000}
+    assert dj['filter_analysis']['ambiguous_pairs_before'] == 0 and dj['filter_analysis']['ambiguous_pairs_after'] == 3
+    new_ids = [x['rule_id'] for x in dj['checks']['new']]
+    res_ids = [x['rule_id'] for x in dj['checks']['resolved']]
+    assert 'REL-001' in new_ids and new_ids.count('REL-005') == 3 and 'REP-002' in new_ids and 'DAX-002' not in new_ids, new_ids
+    assert res_ids == ['REP-008'], res_ids
+    md = (out / 'diff.md').read_text(encoding='utf-8')
+    assert 'probable rename: [Variance Pct] -> [Variance %]' in md and 'ambiguous table pairs: 0 -> 3' in md
+
+
+@case('renderer: check report carries every skeleton section, rule results by tier, inventories and the diff')
+def t_render():
+    out = TMP / 'handover'
+    if not (out / 'handover.json').exists():
+        run(S / 'derive_handover.py', CORE, out)
+    rep = TMP / 'check-report.md'
+    run(S / 'render_check_report.py', CORE, CHECKS, rep, '--handover', out, '--maps', MAPS, '--diff', TMP / 'diff', '--posture', 'client-engagement')
+    md = rep.read_text(encoding='utf-8')
+    for h in ('## 1. What this is', '## 2. Bus matrix and shape', '## 3. Findings by tier', '## 4. Naming and navigation', '## 5. Governance and quality smells', '## 6. Report design',
+              '## 7. Next rung on each ladder', '## Since the previous review', '## 12. Open items and what would close them', '## Appendix A. Inventories', '## Appendix B. Matrices'):
+        assert h in md, h
+    assert 'Posture: **client-engagement**' in md and 'Capture pack: not supplied' in md and 'NOT_RUN' in md
+    assert '### Tier 1 - correctness' in md and '### Tier 4 - presentation' in md and 'No reviewer findings supplied yet' in md
+    assert '| Fact \\ Dimension |' in md and 'Shape: **TANGLED**' in md
+    assert '| FactGL | fact |' in md and '### Date roles' in md and 'inactive role (needs USERELATIONSHIP)' in md
+    assert 'one row per combination of Date, PostingDate, Account' in md
+    assert '\n### measures' in md and '\n## measures' not in md
+    assert 'budgetTable -> FactGL.Does Not Exist' in md
+    rep2 = TMP / 'check-report-findings.md'
+    good = TMP / 'good.json'
+    if not good.exists():
+        good.write_text(json.dumps({'findings': [_finding(load(CORE))]}), encoding='utf-8')
+    run(S / 'render_check_report.py', CORE, CHECKS, rep2, '--handover', out, '--maps', MAPS, '--findings', good)
+    md2 = rep2.read_text(encoding='utf-8')
+    assert '**REL-001-03** (review, DERIVED, test NOT_RUN)' in md2 and 'No reviewer findings supplied yet' not in md2 and '1 finding(s) untested: REL-001-03' in md2
+
+
+# --------------------------------------------------------------------------- ladders, passport, understand, target-design
+@case('ladders: placement is the highest contiguous satisfied rung; suggestions are triggered and VERIFY items flagged')
+def t_ladders():
+    hc = TMP / 'handover-capture'
+    if not (hc / 'handover.json').exists():
+        run(S / 'derive_handover.py', CORE_CAP, hc)
+    cc = TMP / 'checks-capture.json'
+    if not cc.exists():
+        run(S / 'run_structural_checks.py', CORE_CAP, ROOT / 'rules', cc)
+    out = TMP / 'ladders'
+    run(S / 'place_ladders.py', CORE_CAP, cc, hc, out, '--coverage', TMP / 'coverage', '--maps', MAPS)
+    l = load(out / 'ladders.json')
+    assert l['ladders']['architecture']['current'] == 0 and l['ladders']['architecture']['next'].startswith('A1')
+    assert l['ladders']['dax']['current'] == 0 and l['ladders']['dax']['rungs'][1]['satisfied'] and l['ladders']['dax']['rungs'][2]['satisfied']
+    assert l['ladders']['functional']['current'] == 2 and l['ladders']['functional']['next'].startswith('F3')
+    titles = [s_['title'] for s_ in l['suggestions']]
+    assert any('Single-direction star' in t for t in titles) and any('Incremental refresh' in t for t in titles) and any('DIVIDE' in t for t in titles)
+    assert not any('Calculation group' in t for t in titles), 'calc group already present; must not be suggested'
+    assert all(s_['trigger'] and s_['prerequisite'] and s_['effort'] in ('S', 'M', 'L') for s_ in l['suggestions'])
+    verify = [s_ for s_ in l['suggestions'] if s_['stability'] == 'VERIFY']
+    assert verify and all(s_['currency'] for s_ in verify) and any('Direct Lake' in s_['title'] for s_ in verify)
+    # without capture and coverage: no incremental-refresh trigger, functional F4 unplaceable
+    run(S / 'place_ladders.py', CORE, CHECKS, TMP / 'handover', TMP / 'ladders-plain', '--maps', MAPS)
+    lp = load(TMP / 'ladders-plain' / 'ladders.json')
+    assert not any('Incremental refresh' in s_['title'] for s_ in lp['suggestions']) and lp['ladders']['functional']['rungs'][3]['note']
+
+
+@case('passport: statuses derive from evidence; a capture pack changes them and the delta says how')
+def t_passport():
+    p1 = TMP / 'passport-plain'
+    run(S / 'build_passport.py', CORE, CHECKS, TMP / 'handover', p1)
+    a = load(p1 / 'passport.json')
+    st = {e['element']: e['status'] for e in a['elements']}
+    assert st['Grain'] == 'NOT_TESTED' and st['Storage and performance'] == 'INSUFFICIENT_EVIDENCE' and st['Decision coverage'] == 'INSUFFICIENT_EVIDENCE' and st['Report binding'] == 'MATERIAL_CONCERN'
+    assert a['delta'] is None and a['identity']['definition_sha256'] and a['identity']['capture_pack'] is False and 'score' not in json.dumps(a['elements']).lower()
+    p2 = TMP / 'passport-capture'
+    run(S / 'build_passport.py', CORE_CAP, TMP / 'checks-capture.json', TMP / 'handover-capture', p2, '--coverage', TMP / 'coverage', '--ladders', TMP / 'ladders', '--previous', p1 / 'passport.json')
+    b = load(p2 / 'passport.json')
+    st2 = {e['element']: e['status'] for e in b['elements']}
+    assert st2['Grain'] == 'SUPPORTED' and st2['Relationships'] == 'MATERIAL_CONCERN' and st2['Evidence coverage'] == 'SUPPORTED' and st2['Decision coverage'] == 'CONCERN'
+    changes = {c['element']: (c['before'], c['after']) for c in b['delta']['changes']}
+    assert changes['Relationships'] == ('CONCERN', 'MATERIAL_CONCERN') and changes['Grain'] == ('NOT_TESTED', 'SUPPORTED') and b['delta']['definition_changed'] is False
+    md = (p2 / 'passport.md').read_text(encoding='utf-8')
+    assert '| Previous |' in md and 'Relationships CONCERN -> MATERIAL_CONCERN' in md
+
+
+@case('passport: a capture pack with no definition files never reports evidence coverage as supported')
+def t_passport_capture_only():
+    pk = TMP / 'capture-only-pack'
+    run(S / 'prepare_review_pack.py', FX / 'capture', pk, '--no-gitleaks')
+    assert load(pk / 'manifest.json')['status'] == 'READY'
+    core = TMP / 'capture-only-core.json'
+    run(S / 'build_evidence_core.py', pk, core, '--capture', FX / 'capture')
+    c = load(core)
+    assert c['models'][0]['format'] == 'capture-pack' and len(c['tables']) == 8 and not c['reports'] and not c['queries']
+    chk = TMP / 'capture-only-checks.json'
+    run(S / 'run_structural_checks.py', core, ROOT / 'rules', chk)
+    ho = TMP / 'capture-only-handover'
+    run(S / 'derive_handover.py', core, ho)
+    pp = TMP / 'capture-only-passport'
+    run(S / 'build_passport.py', core, chk, ho, pp)
+    st = {e['element']: e for e in load(pp / 'passport.json')['elements']}
+    assert st['Evidence coverage']['status'] != 'SUPPORTED', st['Evidence coverage']
+    assert 'no definition files' in st['Evidence coverage']['rationale'] or st['Evidence coverage']['status'] == 'INSUFFICIENT_EVIDENCE', st['Evidence coverage']
+    assert st['Report binding']['status'] == 'INSUFFICIENT_EVIDENCE'
+
+
+@case('understand renderer: sections 8-11 with handover frame, coverage, gap register, backlog and passport; diff after the passport')
+def t_understand():
+    rep = TMP / 'understand.md'
+    run(S / 'render_understand_report.py', CORE_CAP, TMP / 'checks-capture.json', rep, '--handover', TMP / 'handover-capture', '--maps', MAPS, '--coverage', TMP / 'coverage',
+        '--ladders', TMP / 'ladders', '--passport', TMP / 'passport-capture', '--diff', TMP / 'diff')
+    md = rep.read_text(encoding='utf-8')
+    order = [md.index(h) for h in ('## 7. Next rung', '## 8. Handover', '## 9. Benchmark and coverage', '## 10. Gap register and backlog', '## 11. Model Health Passport', '## Since the previous review', '## 12. Open items')]
+    assert order == sorted(order), order
+    assert 'Job: **understand** (inheritor)' in md and 'Grain INFERRED as one row per Date, PostingDate, Account' in md and '(conformed)' in md
+    assert '### Glossary' in md and '_to write_' in md and '### Trust ladder' in md and 'RECONCILED 1' in md and '### Dead objects' in md and '### Change impact' in md
+    assert '| R-005 | Headcount' in md and 'NOT_FEASIBLE' in md and 'benchmark unconfirmed (WEB_RESEARCH)' in md and 'which is UNDEFINED | TRUST' in md
+    assert '**Stabilise**' in md and 'REP-008:' in md and '**Standardise**' in md and 'GOV-002 x' in md and '**Enhance**' in md and '(trigger: REL-001 / REL-005 results' in md and '**Extend**' in md and 'Direct Lake' in md
+    assert '### Architecture ladder' in md and '| Evidence coverage | SUPPORTED |' in md
+
+
+@case('target-design: skeleton derives dispositions, proposed dimensions and TMDL stubs that parse back through the parser')
+def t_target_design():
+    out = TMP / 'target-design'
+    run(S / 'build_target_design.py', CORE_CAP, TMP / 'handover-capture', out, '--coverage', TMP / 'coverage')
+    cd = load(out / 'conformed-dimensions.json')['dimensions']
+    assert any(d['name'] == 'DimEmployee' and d['basis'] == 'PROPOSED' and 'R-005' in d['change'] for d in cd)
+    assert next(d for d in cd if d['name'] == 'DimDate')['used_by_facts'] == ['FactBudget', 'FactGL'] and next(d for d in cd if d['name'] == 'DimDate')['key'] == 'DateKey'
+    cat = {m['name']: m for m in load(out / 'measure-catalogue.json')['measures']}
+    assert cat['Total Amount Copy']['disposition'] == 'RETIRE' and cat['Variance %']['disposition'] == 'RETIRE_OR_CONFIRM' and cat['Total Amount']['disposition'] == 'RETAIN'
+    assert cat['Headcount']['disposition'] == 'PROPOSED' and cat['Headcount']['requires'] == ['Employee'] and 'Ledger control total' not in cat
+    assert cat['Variance vs Budget']['definition'].startswith('Actual spend less budget') and cat['Amount YTD']['definition'] == '[Total Amount] year to date', 'candidate matches must not import requirement definitions'
+    bm = (out / 'target-bus-matrix.md').read_text(encoding='utf-8')
+    assert 'DimEmployee (PROPOSED)' in bm and '| FactGL | x | x |' in bm and 'BridgeSecurity' in bm
+    sys.path.insert(0, str(S))
+    from tmdl_parser import parse_tmdl
+    for f in sorted((out / 'tmdl-stubs').rglob('*.tmdl')):
+        objs, _, diag = parse_tmdl(f.read_text(encoding='utf-8'))
+        assert objs and not diag, f'{f.name}: {diag}'
+    rel = (out / 'tmdl-stubs' / 'relationships.tmdl').read_text(encoding='utf-8')
+    assert 'bothDirections' not in rel.replace('was bothDirections', '') and rel.count('relationship proposed-') == 7 and 'PBI_ReviewerBasis' in rel
+    fg = (out / 'tmdl-stubs' / 'tables' / 'FactGL.tmdl').read_text(encoding='utf-8')
+    assert 'measure Headcount = BLANK()' in fg and 'Total Amount Copy' not in fg and '#table({}, {})' in fg and '/// Sum of signed ledger amount in GBP' in fg
+
+
+# --------------------------------------------------------------------------- validator
+def _finding(core, **over):
+    rel = next(r for r in core['relationships'] if r['from_column'] == 'DateKey' and r['from_table'] == 'FactGL')
+    f = {'finding_id': 'REL-001-03', 'family': 'REL', 'tier': 1, 'severity': 'review',
+         'hypothesis': 'Bidirectional filtering on FactGL->DimDate creates an alternate active route to DimAccount via FactBudget.',
+         'affected_object_ids': [rel['id'], rel['from_table_id'], rel['to_table_id']], 'affected_requirement_ids': [],
+         'supporting_evidence_refs': rel['evidence'], 'contradicting_evidence_refs': [], 'evidence_basis': 'DERIVED', 'coverage_status': 'FULL_BY_ADAPTER',
+         'falsifier': 'Run capture-pack test with the relationship set to single direction and compare month totals.', 'test_status': 'NOT_RUN', 'test_result': None,
+         'consequence': 'Month totals could change when an account filter is applied.', 'authority': 'Microsoft Learn: Bi-directional relationship guidance',
+         'recommendation': 'Set single direction or use CROSSFILTER in the measure.', 'dependency': 'None', 'disposition': 'refine'}
+    f.update(over)
+    return f
+
+
+@case('validator: a well-formed finding passes against core and manifest')
+def t_validator_pass():
+    c = load(CORE)
+    p = TMP / 'good.json'
+    p.write_text(json.dumps({'findings': [_finding(c)]}), encoding='utf-8')
+    r = run(S / 'validate_review_outputs.py', p, '--evidence-core', CORE, '--manifest', PK / 'manifest.json')
+    assert r.returncode == 0, r.stdout
+
+
+@case('validator: PASS with a resolving runtime_evidence_ref is accepted; without one it is rejected')
+def t_validator_runtime():
+    c = load(CORE_CAP)
+    rt = next(r for r in c['runtime_evidence'] if r['test_id'] == 'T-REL-01-ORPHANS')
+    ok = _finding(c, test_status='PASS', test_result='0 orphans', runtime_evidence_ref=rt['id'])
+    bad = _finding(c, finding_id='REL-001-04', test_status='PASS', test_result='passed')
+    p = TMP / 'runtime.json'
+    p.write_text(json.dumps({'findings': [ok, bad]}), encoding='utf-8')
+    r = run(S / 'validate_review_outputs.py', p, '--evidence-core', CORE_CAP)
+    out = json.loads(r.stdout)
+    assert r.returncode == 2 and len(out['errors']) == 1 and 'REL-001-04' in out['errors'][0], out
+
+
+@case('validator: placeholder falsifier, unknown object, unknown evidence file, over-claimed coverage, bad id and duplicate id are rejected')
+def t_validator_negative():
+    c = load(CORE)
+    bad = [_finding(c, finding_id='REL-001-04', falsifier='n/a'),
+           _finding(c, finding_id='REL-001-05', affected_object_ids=['table:doesnotexist'], evidence_basis='OBSERVED'),
+           _finding(c, finding_id='REL-001-06', supporting_evidence_refs=[{'file': 'nowhere.tmdl'}]),
+           _finding(c, finding_id='REL-001-07', supporting_evidence_refs=[{'file': 'Finance.Report/definition/pages/overview/visuals/trendLine/visual.json'}], coverage_status='FULL_BY_ADAPTER'),
+           _finding(c, finding_id='bad id'),
+           _finding(c, finding_id='REL-001-08', reconciled=True),
+           _finding(c, finding_id='REL-001-08')]
+    p = TMP / 'bad.json'
+    p.write_text(json.dumps({'findings': bad}), encoding='utf-8')
+    r = run(S / 'validate_review_outputs.py', p, '--evidence-core', CORE, '--manifest', PK / 'manifest.json')
+    errs = json.loads(r.stdout)['errors']
+    assert r.returncode == 2
+    joined = '\n'.join(errs)
+    for want in ('placeholder falsifier', 'not in the evidence core', 'nowhere.tmdl', 'lower coverage', 'does not match', 'comparator_evidence_ref', 'duplicate finding_id'):
+        assert want in joined, f'missing error: {want}\n{joined}'
+
+
+@case('validator: a core from a different intake than the manifest is rejected')
+def t_validator_intake_mismatch():
+    c = load(CORE)
+    p = TMP / 'good2.json'
+    p.write_text(json.dumps({'findings': [_finding(c)]}), encoding='utf-8')
+    r = run(S / 'validate_review_outputs.py', p, '--evidence-core', CORE, '--manifest', TMP / 'zip-pack' / 'manifest.json')
+    # the zip pack has identical file hashes, so this passes; a genuinely different pack must fail
+    r2 = run(S / 'validate_review_outputs.py', p, '--evidence-core', CORE, '--manifest', TMP / 'legacy-pack' / 'manifest.json')
+    assert r.returncode == 0 and r2.returncode == 2 and 'different intake' in r2.stdout
+
+
+# --------------------------------------------------------------------------- main
+def main():
+    for fn in CASES:
+        fn()
+    width = max(len(n) for n, _, _ in results)
+    for name, status, msg in results:
+        print(f'{status:5} {name:<{width}}' + (f'  -- {msg}' if msg else ''))
+    failed = [r for r in results if r[1] != 'PASS']
+    print(f'\n{len(results) - len(failed)}/{len(results)} passed  (scratch: {TMP})')
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

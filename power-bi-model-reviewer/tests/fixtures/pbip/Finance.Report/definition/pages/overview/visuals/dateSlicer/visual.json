@@ -1,0 +1,4 @@
+{"$schema":"https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/1.0.0/schema.json","name":"dateSlicer",
+ "position":{"x":600,"y":360,"z":3,"width":240,"height":120,"tabOrder":3},
+ "visual":{"visualType":"slicer",
+  "query":{"queryState":{"Values":{"projections":[{"field":{"Column":{"Expression":{"SourceRef":{"Entity":"DimDate"}},"Property":"Year"}},"queryRef":"DimDate.Year","nativeQueryRef":"Year"}]}}}}}

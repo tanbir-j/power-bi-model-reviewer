@@ -1,0 +1,3 @@
+// Capture pack 08 - VertiPaq column storage (dictionary size, encoding). Export as storage_columns.csv.
+EVALUATE
+INFO.STORAGETABLECOLUMNS()

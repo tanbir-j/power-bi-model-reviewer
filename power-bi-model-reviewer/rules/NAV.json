@@ -1,0 +1,44 @@
+{
+  "family": "NAV",
+  "name": "Naming and navigation",
+  "tier": 3,
+  "ruleset_version": "2.0.0",
+  "rules": [
+    {
+      "id": "NAV-001",
+      "name": "Inconsistent table naming convention",
+      "handler": "table_naming_consistency",
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Kimball naming practice; consistency is the test, not the house style",
+      "interpretation": "Detects the dominant convention and lists tables that break it. Renames carry blast radius; prefer descriptions and folders first."
+    },
+    {
+      "id": "NAV-002",
+      "name": "Measures without a display folder where folders are in use",
+      "handler": "measure_folder_consistency",
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Use display folders (power-bi/transform-model/desktop-display-folders)",
+      "interpretation": "A partly foldered field list is harder to navigate than none."
+    },
+    {
+      "id": "NAV-003",
+      "name": "Visible technical column on a dimension",
+      "handler": "visible_technical_column",
+      "default_severity": "info",
+      "result_type": "CANDIDATE",
+      "authority": "Tabular Editor BPA: Hide foreign keys; PBI Inspector: technical columns hidden",
+      "interpretation": "Name-based detection of keys, ids and ordinals. Hide unless users need them."
+    },
+    {
+      "id": "NAV-004",
+      "name": "Similarly named measures",
+      "handler": "similar_measure_names",
+      "default_severity": "info",
+      "result_type": "CANDIDATE",
+      "authority": "Naming consistency practice",
+      "interpretation": "Names differing only by suffix such as Copy, 2, new, old, or v2 signal an unresolved canonical definition."
+    }
+  ]
+}

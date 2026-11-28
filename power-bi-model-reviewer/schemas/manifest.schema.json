@@ -1,0 +1,13 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Power BI Review Intake Manifest",
+  "type":"object",
+  "required":["manifest_version","status","files","findings"],
+  "properties":{
+    "manifest_version":{"type":"string"},
+    "status":{"enum":["READY","BLOCKED","INCOMPLETE","ERROR"]},
+    "files":{"type":"array"},
+    "findings":{"type":"array"},
+    "warnings":{"type":"array"}
+  }
+}

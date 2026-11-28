@@ -1,0 +1,7 @@
+[test_id],[subject],[result],[expected],[status]
+T-REL-01-ORPHANS,FactGL[DateKey] -> DimDate[DateKey] (1a2b3c4d-0000-0000-0000-000000000001),0,0,PASS
+T-REL-01-BLANKKEYS,FactGL[DateKey] -> DimDate[DateKey] (1a2b3c4d-0000-0000-0000-000000000001),0,0,PASS
+T-REL-03-ORPHANS,FactGL[AccountKey] -> DimAccount[AccountKey] (1a2b3c4d-0000-0000-0000-000000000003),417,0,FAIL
+T-KEY-02-UNIQUE,DimDate[DateKey] uniqueness,0,0,PASS
+T-DATE-01-GAPS,DimDate[Date] contiguous days,0,0,PASS
+T-CTRL-01,[Total Amount] FY2025 vs trial balance,148203311,148203311,PASS

@@ -1,0 +1,89 @@
+{
+  "family": "REL",
+  "name": "Relationships and filter propagation",
+  "tier": 1,
+  "ruleset_version": "2.0.0",
+  "rules": [
+    {
+      "id": "REL-001",
+      "name": "Bidirectional relationship",
+      "handler": "bidirectional_relationship",
+      "default_severity": "review",
+      "result_type": "CANDIDATE",
+      "authority": "Microsoft Learn: Bi-directional relationship guidance (power-bi/guidance/relationships-bidirectional-filtering); Tabular Editor BPA: Avoid bi-directional relationships against high-cardinality columns",
+      "interpretation": "Justified for some slicer and bridge patterns. Test whether it creates ambiguous paths, RLS leakage or performance cost before treating as a defect."
+    },
+    {
+      "id": "REL-002",
+      "name": "Many-to-many relationship",
+      "handler": "many_to_many_relationship",
+      "default_severity": "review",
+      "result_type": "CANDIDATE",
+      "authority": "Microsoft Learn: Many-to-many relationship guidance (power-bi/guidance/relationships-many-to-many)",
+      "interpretation": "Confirm the grain on both sides and whether an explicit bridge with single-direction filters would be clearer and safer."
+    },
+    {
+      "id": "REL-003",
+      "name": "Inactive relationship",
+      "handler": "inactive_relationship",
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Active vs inactive relationship guidance (power-bi/guidance/relationships-active-inactive)",
+      "interpretation": "Expected for role-playing dates. Check that a measure activates it with USERELATIONSHIP; if nothing does, it is dead."
+    },
+    {
+      "id": "REL-004",
+      "name": "Fact-to-fact relationship",
+      "handler": "fact_to_fact_candidate",
+      "default_severity": "review",
+      "result_type": "CANDIDATE",
+      "authority": "Kimball, The Data Warehouse Toolkit: facts relate through conformed dimensions, not to each other",
+      "interpretation": "Table roles are derived from topology and names. Confirm both grains before disposition; a header/line pattern may be legitimate."
+    },
+    {
+      "id": "REL-005",
+      "name": "Multiple active filter paths between two tables",
+      "handler": "ambiguous_filter_paths",
+      "default_severity": "review",
+      "result_type": "CANDIDATE",
+      "authority": "Microsoft Learn: Model relationships in Power BI Desktop, relationship evaluation and ambiguity (power-bi/transform-model/desktop-relationships-understand)",
+      "interpretation": "Derived from graph structure. The engine may reject, weight or disambiguate some paths; verify with a filtered query before calling it a defect."
+    },
+    {
+      "id": "REL-006",
+      "name": "Relationship endpoint not found in the supplied definition",
+      "handler": "unresolved_relationship",
+      "default_severity": "high",
+      "result_type": "OBSERVED",
+      "authority": "Evidence core resolution",
+      "interpretation": "Either the supplied files are incomplete or the relationship is broken. Coverage claim must reflect this."
+    },
+    {
+      "id": "REL-007",
+      "name": "Relationship columns have different data types",
+      "handler": "relationship_type_mismatch",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Model relationships: relationship columns should share a data type (power-bi/transform-model/desktop-relationships-understand)",
+      "interpretation": "Implicit conversion can silently break matches. Confirm both column types in the source."
+    },
+    {
+      "id": "REL-008",
+      "name": "Security filtering in both directions",
+      "handler": "security_filtering_both",
+      "default_severity": "review",
+      "result_type": "CANDIDATE",
+      "authority": "Microsoft Learn: Row-level security guidance, bidirectional relationships and RLS (power-bi/guidance/rls-guidance)",
+      "interpretation": "Required for some bridge-based RLS. Confirm the role filter path is intended and tested with a role-impersonation check."
+    },
+    {
+      "id": "REL-009",
+      "name": "Inactive relationship never activated by a measure",
+      "handler": "inactive_not_activated",
+      "default_severity": "info",
+      "result_type": "CANDIDATE",
+      "authority": "Microsoft Learn: Active vs inactive relationship guidance",
+      "interpretation": "No measure in evidence calls USERELATIONSHIP on this pair. Either dead, or activated in a report the pack does not include."
+    }
+  ]
+}

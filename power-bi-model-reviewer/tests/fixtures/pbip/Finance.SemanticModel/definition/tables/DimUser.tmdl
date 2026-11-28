@@ -1,0 +1,29 @@
+table DimUser
+	lineageTag: t-dimuser
+	isHidden
+
+	column UserKey
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: UserKey
+		lineageTag: c-19
+
+	column UPN
+		dataType: string
+		sourceColumn: UPN
+		lineageTag: c-20
+
+	column Name
+		dataType: string
+		sourceColumn: Name
+		lineageTag: c-21
+
+	partition DimUser = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(ServerName, DatabaseName),
+					U = Source{[Schema="sec",Item="User"]}[Data]
+				in
+					U

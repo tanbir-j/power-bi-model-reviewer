@@ -1,0 +1,4 @@
+[ID],[TableID],[Name],[Mode],[Type],[RefreshedTime],[State]
+11,1,FactGL,Import,M,2026-09-15T02:10:00,Ready
+12,2,FactBudget,DirectQuery,M,,Ready
+13,3,DimDate,Import,Calculated,2026-09-15T02:10:00,Ready

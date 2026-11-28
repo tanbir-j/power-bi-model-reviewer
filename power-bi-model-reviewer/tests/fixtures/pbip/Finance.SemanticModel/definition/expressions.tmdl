@@ -1,0 +1,25 @@
+expression ServerName = "finance-sql.internal" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: p-1
+	queryGroup: Parameters
+
+	annotation PBI_ResultType = Text
+
+expression DatabaseName = "ERPx" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: p-2
+	queryGroup: Parameters
+
+	annotation PBI_ResultType = Text
+
+/// Shared staging query for the GL extract; not loaded to the model
+expression 'GL Staging' =
+		let
+			Source = Sql.Database(ServerName, DatabaseName),
+			GL = Source{[Schema="dbo",Item="GL"]}[Data],
+			#"Removed Errors" = Table.RemoveRowsWithErrors(GL, {"Amount"}),
+			#"Filtered Rows" = Table.SelectRows(#"Removed Errors", each [PostingDate] >= #date(2020, 1, 1))
+		in
+			#"Filtered Rows"
+	lineageTag: p-3
+	queryGroup: Staging
+
+	annotation PBI_ResultType = Table

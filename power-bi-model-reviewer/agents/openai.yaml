@@ -1,3 +1,6 @@
 interface:
   display_name: "Power BI Model Reviewer"
-  short_description: "Document, critique and enhance Power BI models across GPT and Claude"
+  short_description: "Evidence-led, read-only Power BI model and report review"
+  default_prompt: "Use $power-bi-model-reviewer to check this Power BI model and tell me what to fix."
+policy:
+  allow_implicit_invocation: false

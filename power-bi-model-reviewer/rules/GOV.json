@@ -1,0 +1,86 @@
+{
+  "family": "GOV",
+  "name": "Governance and quality smells",
+  "tier": 3,
+  "ruleset_version": "2.0.0",
+  "rules": [
+    {
+      "id": "GOV-001",
+      "name": "Table without description",
+      "handler": "table_missing_description",
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Tabular Editor BPA: Objects should have descriptions",
+      "interpretation": "Documentation hygiene. The next person has no statement of grain or purpose."
+    },
+    {
+      "id": "GOV-002",
+      "name": "Measure without description",
+      "handler": "measure_missing_description",
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Tabular Editor BPA: Objects should have descriptions",
+      "interpretation": "Documentation hygiene, not a numerical defect. A description is the cheapest form of definition ownership."
+    },
+    {
+      "id": "GOV-003",
+      "name": "Measure without a format string",
+      "handler": "measure_missing_format",
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Tabular Editor BPA: Provide format string for measures",
+      "interpretation": "Unformatted measures render inconsistently across visuals."
+    },
+    {
+      "id": "GOV-004",
+      "name": "Error-swallowing step in a query",
+      "handler": "query_feature_any",
+      "features": [
+        "remove_errors",
+        "replace_errors",
+        "try_otherwise"
+      ],
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Dealing with errors in Power Query (power-query/dealing-with-errors)",
+      "interpretation": "Rows or values with source errors are dropped or replaced silently. This is a data-quality smell: the source problem is hidden, not fixed."
+    },
+    {
+      "id": "GOV-005",
+      "name": "Table.Distinct used to de-duplicate a dimension",
+      "handler": "distinct_on_dimension",
+      "default_severity": "review",
+      "result_type": "CANDIDATE",
+      "authority": "Kimball: dimension keys are unique at source; de-duplication in the load masks a source integrity problem",
+      "interpretation": "If the source key were unique the step would be unnecessary. Confirm with a one-side uniqueness test at source."
+    },
+    {
+      "id": "GOV-006",
+      "name": "Hard-coded date in a query",
+      "handler": "query_feature",
+      "feature": "hardcoded_date",
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Power Query parameters (power-query/power-query-query-parameters)",
+      "interpretation": "A literal date filter will not move with time. Consider a parameter or a relative-date rule."
+    },
+    {
+      "id": "GOV-007",
+      "name": "Literal server or database in a connector call",
+      "handler": "literal_connection",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Deployment pipelines: parameterise data sources (fabric/cicd/deployment-pipelines/create-rules)",
+      "interpretation": "Blocks environment promotion and exposes infrastructure names in the definition."
+    },
+    {
+      "id": "GOV-008",
+      "name": "Deployed model differs from the supplied definition",
+      "handler": "capture_drift",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Evidence core capture merge",
+      "interpretation": "Objects exist in the deployed model that are not in the files, or the reverse. The review covers the union and says so."
+    }
+  ]
+}

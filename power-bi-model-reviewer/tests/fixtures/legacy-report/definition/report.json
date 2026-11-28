@@ -1,0 +1,25 @@
+{
+ "name": "legacy",
+ "layoutOptimization": 0,
+ "sections": [
+  {
+   "name": "ReportSection1",
+   "displayName": "Legacy page",
+   "displayOption": 1,
+   "width": 1280,
+   "height": 720,
+   "visualContainers": [
+    {
+     "x": 20,
+     "y": 20,
+     "z": 0,
+     "width": 400,
+     "height": 300,
+     "config": "{\"name\": \"vc1\", \"layouts\": [{\"id\": 0, \"position\": {\"x\": 20, \"y\": 20, \"z\": 0, \"width\": 400, \"height\": 300}}], \"singleVisual\": {\"visualType\": \"columnChart\", \"projections\": {\"Category\": [{\"queryRef\": \"DimAccount.Name\"}], \"Y\": [{\"queryRef\": \"FactGL.Total Amount\"}]}, \"prototypeQuery\": {\"Version\": 2, \"From\": [{\"Name\": \"d\", \"Entity\": \"DimAccount\", \"Type\": 0}, {\"Name\": \"f\", \"Entity\": \"FactGL\", \"Type\": 0}], \"Select\": [{\"Column\": {\"Expression\": {\"SourceRef\": {\"Source\": \"d\"}}, \"Property\": \"Name\"}, \"Name\": \"DimAccount.Name\"}, {\"Measure\": {\"Expression\": {\"SourceRef\": {\"Source\": \"f\"}}, \"Property\": \"Total Amount\"}, \"Name\": \"FactGL.Total Amount\"}]}, \"objects\": {\"valueAxis\": [{\"properties\": {\"start\": {\"expr\": {\"Literal\": {\"Value\": \"100L\"}}}}}]}, \"vcObjects\": {\"title\": [{\"properties\": {\"text\": {\"expr\": {\"Literal\": {\"Value\": \"'Spend by account'\"}}}}}]}}}"
+    }
+   ]
+  }
+ ],
+ "config": "{}",
+ "filters": "[]"
+}
