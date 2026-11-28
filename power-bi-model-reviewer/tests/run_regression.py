@@ -527,51 +527,64 @@ def t_legacy():
 
 
 # --------------------------------------------------------------------------- coverage
-@case('coverage: example requirements classify against the fixture with provenance, candidates and control evidence')
+@case('coverage: client requirements and benchmarks classify separately; only requirements and confirmed benchmarks are firm')
 def t_coverage():
     out = TMP / 'coverage'
     run(S / 'match_coverage.py', CORE_CAP, ROOT / 'templates' / 'requirements.example.json', out)
     c = load(out / 'coverage.json')
-    assert c['status'] == 'OK' and c['requirements_provenance'] == 'SUPPLIED' and c['report_coverage'] == 'SUPPLIED'
-    rows = {r['requirement_id']: r for r in c['rows']}
+    assert c['status'] == 'OK' and c['report_coverage'] == 'SUPPLIED'
+    assert c['summary'] == {'requirements': 6, 'benchmarks_in_scope': 0, 'benchmarks_unconfirmed': 1, 'benchmarks_out_of_scope': 1}, c['summary']
+    rows = {r['ref']: r for r in c['rows']}
     assert rows['R-001']['status'] == 'COVERED' and rows['R-001']['matched_measure'] == '[Amount YTD]' and rows['R-001']['match_confidence'] == 'CANDIDATE'
     assert rows['R-002']['status'] == 'COVERED' and rows['R-002']['match_basis'] == 'EXACT_NAME' and 'overview / budgetTable' in rows['R-002']['surfaced_in']
     assert rows['R-003']['status'] == 'DEFINED_NOT_SURFACED'
     assert rows['R-004']['matched_measure'] == '[Amount PY]' and rows['R-004']['match_score'] == 1.0
     assert rows['R-005']['status'] == 'NOT_FEASIBLE' and rows['R-005']['missing_dimensions'] == ['Employee']
     assert rows['R-006']['status'] == 'ABSENT' and rows['R-006']['control_evidence'][0]['test_id'] == 'T-CTRL-01'
-    assert rows['R-007']['status'] == 'NOT_FEASIBLE' and rows['R-007']['provenance'] == 'WEB_RESEARCH' and rows['R-007']['basis'] == 'PROPOSED'
-    assert all(r['provenance'] and r['basis'] for r in c['rows'])
-    assert all(r['accountable_role'] and not r['typical_owner_role'] for r in c['rows'] if r['provenance'] == 'SUPPLIED')
-    assert rows['R-007']['typical_owner_role'] == 'Procurement lead' and rows['R-007']['accountable_role'] is None and 'typical: Procurement lead' in (out / 'coverage.md').read_text(encoding='utf-8')
+    b = rows['B-001']
+    assert b['record'] == 'benchmark' and b['firm'] is False and b['applicability'] == 'UNCONFIRMED' and b['status'] == 'NOT_FEASIBLE'
+    assert b['provenance'] == 'WEB_RESEARCH' and b['basis'] == 'PROPOSED' and b['checked_date'] == '2026-09-17' and b['source_reference']
+    assert b['typical_owner_role'] == 'Procurement lead' and b['accountable_role'] is None
+    assert 'B-002' not in rows and c['out_of_scope'][0]['ref'] == 'B-002' and 'payables subledger' in c['out_of_scope'][0]['applicability_note']
+    reqs = [r for r in c['rows'] if r['record'] == 'requirement']
+    assert len(reqs) == 6 and all(r['firm'] and r['provenance'] == 'SUPPLIED' and r['accountable_role'] and not r['typical_owner_role'] for r in reqs)
+    assert rows['R-006']['control_level'] and rows['R-006']['acceptance_criteria']
+    assert c['counts'] == {'COVERED': 3, 'DEFINED_NOT_SURFACED': 1, 'ABSENT': 1, 'NOT_FEASIBLE': 2} and c['firm_counts']['NOT_FEASIBLE'] == 1, (c['counts'], c['firm_counts'])
     assert set(c['unconfirmed_matches']) == {'R-001', 'R-004'}
     md = (out / 'coverage.md').read_text(encoding='utf-8')
-    assert 'Requirements provenance: **SUPPLIED**' in md and 'Information Strategy and Data Lineage' in md and 'benchmark unconfirmed' in md
+    assert 'Client requirements: **6**' in md and 'Benchmarks: **2** (0 confirmed in scope, 1 unconfirmed, 1 out of scope)' in md
+    assert 'Information Strategy and Data Lineage' in md and 'benchmark unconfirmed' in md and '| B-001 | benchmark, unconfirmed |' in md and 'typical: Procurement lead' in md
+    assert 'Out of scope, noted and not classified: B-002 Days payable outstanding' in md and 'checked 2026-09-17' in md
 
 
 @case('coverage: reviewer-confirmed match overrides the matcher; no report means COVERED cannot be claimed; bad file is rejected')
 def t_coverage_edges():
     req = load(ROOT / 'templates' / 'requirements.example.json')
-    req['rows'][0]['matched_measure'] = 'Total Amount'
+    req['requirements'][0]['matched_measure'] = 'Total Amount'
     p = TMP / 'req-confirmed.json'
     p.write_text(json.dumps(req), encoding='utf-8')
     run(S / 'match_coverage.py', CORE, p, TMP / 'coverage-confirmed')
-    r = {x['requirement_id']: x for x in load(TMP / 'coverage-confirmed' / 'coverage.json')['rows']}
+    r = {x['ref']: x for x in load(TMP / 'coverage-confirmed' / 'coverage.json')['rows']}
     assert r['R-001']['matched_measure'] == '[Total Amount]' and r['R-001']['match_basis'] == 'REVIEWER_CONFIRMED' and r['R-001']['match_confidence'] == 'CONFIRMED'
     run(S / 'match_coverage.py', TMP / 'bim-core.json', ROOT / 'templates' / 'requirements.example.json', TMP / 'coverage-bim')
     cb = load(TMP / 'coverage-bim' / 'coverage.json')
     assert cb['report_coverage'] == 'NONE' and cb['counts']['COVERED'] == 0 and any(x['note'] for x in cb['rows'] if x['matched_measure'])
-    bad = {'requirements_version': '1.0.0', 'source': {'provenance': 'SUPPLIED'}, 'rows': [{'requirement_id': 'R-1', 'kpi': 'x', 'provenance': 'GUESS', 'basis': 'OBSERVED'}]}
+    bad = {'requirements_version': '2.0.0', 'source': {}, 'requirements': [{'requirement_id': 'R-1', 'kpi': 'x', 'basis': 'OBSERVED'}], 'benchmarks': [{'benchmark_id': 'B-001', 'kpi': 'y', 'applicability': 'MAYBE', 'provenance': 'GUESS'}]}
     pb = TMP / 'req-bad.json'
     pb.write_text(json.dumps(bad), encoding='utf-8')
     res = run(S / 'match_coverage.py', CORE, pb, TMP / 'coverage-bad')
     assert res.returncode == 2 and 'INVALID_REQUIREMENTS' in res.stdout
     inferred = load(ROOT / 'templates' / 'requirements.example.json')
-    inferred['rows'][-1]['accountable_role'] = 'Head of Procurement'
+    inferred['benchmarks'][0]['accountable_role'] = 'Head of Procurement'
     pi = TMP / 'req-inferred-owner.json'
     pi.write_text(json.dumps(inferred), encoding='utf-8')
     res2 = run(S / 'match_coverage.py', CORE, pi, TMP / 'coverage-inferred-owner')
-    assert res2.returncode == 2 and 'SUPPLIED rows only' in res2.stdout, 'a researched row must not assign ownership at the client'
+    assert res2.returncode == 2 and 'never accountable_role' in res2.stdout, 'a benchmark must not assign ownership at the client'
+    legacy = {'requirements_version': '1.1.0', 'source': {}, 'rows': [{'requirement_id': 'R-001', 'kpi': 'x', 'provenance': 'SUPPLIED', 'basis': 'OBSERVED'}]}
+    pl = TMP / 'req-legacy.json'
+    pl.write_text(json.dumps(legacy), encoding='utf-8')
+    res3 = run(S / 'match_coverage.py', CORE, pl, TMP / 'coverage-legacy')
+    assert res3.returncode == 2 and 'earlier single-list format' in res3.stdout
 
 
 # --------------------------------------------------------------------------- diff and renderer
@@ -753,6 +766,56 @@ def t_target_design():
     assert 'bothDirections' not in rel.replace('was bothDirections', '') and rel.count('relationship proposed-') == 7 and 'PBI_ReviewerBasis' in rel
     fg = (out / 'tmdl-stubs' / 'tables' / 'FactGL.tmdl').read_text(encoding='utf-8')
     assert 'measure Headcount = BLANK()' in fg and 'Total Amount Copy' not in fg and '#table({}, {})' in fg and '/// Sum of signed ledger amount in GBP' in fg
+
+
+@case('benchmarks: a benchmark becomes a gap only when the client confirms it applies, with a note; research needs a source and a date')
+def t_benchmark_applicability():
+    base = load(ROOT / 'templates' / 'requirements.example.json')
+    # 1. IN_SCOPE by fiat, with no note, is refused
+    fiat = json.loads(json.dumps(base))
+    fiat['benchmarks'][0]['applicability'] = 'IN_SCOPE'
+    p1 = TMP / 'req-fiat.json'
+    p1.write_text(json.dumps(fiat), encoding='utf-8')
+    r1 = run(S / 'match_coverage.py', CORE_CAP, p1, TMP / 'coverage-fiat')
+    assert r1.returncode == 2 and 'needs applicability_note' in r1.stdout
+    # 2. confirmed with a note: it is firm, it counts, and the target design proposes the missing dimension
+    conf = json.loads(json.dumps(base))
+    conf['benchmarks'][0].update(applicability='IN_SCOPE', applicability_note='Confirmed by the Head of FP&A in the scoping call, 2026-09-18')
+    p2 = TMP / 'req-confirmed-benchmark.json'
+    p2.write_text(json.dumps(conf), encoding='utf-8')
+    run(S / 'match_coverage.py', CORE_CAP, p2, TMP / 'coverage-confirmed-benchmark')
+    c = load(TMP / 'coverage-confirmed-benchmark' / 'coverage.json')
+    b = next(x for x in c['rows'] if x['ref'] == 'B-001')
+    assert b['firm'] is True and c['summary']['benchmarks_in_scope'] == 1 and c['firm_counts']['NOT_FEASIBLE'] == 2
+    assert '| B-001 | benchmark, confirmed in scope |' in (TMP / 'coverage-confirmed-benchmark' / 'coverage.md').read_text(encoding='utf-8')
+    td = TMP / 'target-design-confirmed-benchmark'
+    run(S / 'build_target_design.py', CORE_CAP, TMP / 'handover-capture', td, '--coverage', TMP / 'coverage-confirmed-benchmark')
+    dims = {d['name']: d for d in load(td / 'conformed-dimensions.json')['dimensions']}
+    assert 'DimSupplier' in dims and 'B-001' in dims['DimSupplier']['change']
+    plain = {d['name'] for d in load(TMP / 'target-design' / 'conformed-dimensions.json')['dimensions']}
+    assert 'DimSupplier' not in plain, 'an unconfirmed benchmark must not drive the target design'
+    rep = TMP / 'understand-confirmed-benchmark.md'
+    run(S / 'render_understand_report.py', CORE_CAP, TMP / 'checks-capture.json', rep, '--handover', TMP / 'handover-capture', '--coverage', TMP / 'coverage-confirmed-benchmark')
+    md = rep.read_text(encoding='utf-8')
+    assert '| B-001 | Spend by supplier' in md and 'benchmark unconfirmed' not in md.split('### Backlog')[0].split('### Gap register')[1]
+    # 3. web research with no checked date is refused
+    stale = json.loads(json.dumps(base))
+    stale['benchmarks'][0]['checked_date'] = None
+    p3 = TMP / 'req-undated.json'
+    p3.write_text(json.dumps(stale), encoding='utf-8')
+    r3 = run(S / 'match_coverage.py', CORE_CAP, p3, TMP / 'coverage-undated')
+    assert r3.returncode == 2 and 'source_reference and checked_date' in r3.stdout
+    # 4. benchmarks alone are allowed, and nothing in them is firm
+    only = {'requirements_version': '2.0.0', 'source': base['source'], 'benchmarks': base['benchmarks']}
+    p4 = TMP / 'req-benchmarks-only.json'
+    p4.write_text(json.dumps(only), encoding='utf-8')
+    run(S / 'match_coverage.py', CORE_CAP, p4, TMP / 'coverage-benchmarks-only')
+    co = load(TMP / 'coverage-benchmarks-only' / 'coverage.json')
+    assert co['summary']['requirements'] == 0 and not any(x['firm'] for x in co['rows'])
+    pp = TMP / 'passport-benchmarks-only'
+    run(S / 'build_passport.py', CORE_CAP, TMP / 'checks-capture.json', TMP / 'handover-capture', pp, '--coverage', TMP / 'coverage-benchmarks-only')
+    st = {e['element']: e['status'] for e in load(pp / 'passport.json')['elements']}
+    assert st['Decision coverage'] == 'NOT_TESTED' and st['Open gaps'] != 'MATERIAL_CONCERN', st
 
 
 # --------------------------------------------------------------------------- validator

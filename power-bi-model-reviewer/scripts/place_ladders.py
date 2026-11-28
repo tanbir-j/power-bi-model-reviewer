@@ -73,7 +73,7 @@ def main():
     bound = {b.get('resolved_object_id') for b in core['report_bindings'] if b.get('resolved_object_id')}
     line_bound_ti = [m for m in ti_measures if m['id'] in bound]
     threshold_measures = [m for m in measures if re.search(r'\bIF\s*\(.*[<>]=?\s*[\d\[]', m.get('expression') or '', re.I | re.S) or re.search(r'status|flag|rag|alert|breach|exception', m['name'], re.I)]
-    supplied_rows = [r for r in (cov or {}).get('rows', []) if r.get('provenance') == 'SUPPLIED'] if cov else []
+    supplied_rows = [r for r in (cov or {}).get('rows', []) if r.get('firm')] if cov else []
     covered = [r for r in supplied_rows if r['status'] == 'COVERED']
     threshold_rows = [r for r in (cov or {}).get('rows', []) if r.get('threshold_or_action')] if cov else []
 
@@ -106,7 +106,7 @@ def main():
         rung('F2 Trend and prior period', bool(ti_measures) and bool(line_bound_ti), f"time-intelligence measures {len(ti_measures)}, of which bound to visuals {len(line_bound_ti)}"),
         rung('F3 Exceptions and thresholds', bool(threshold_measures), f"threshold/exception measures {len(threshold_measures)}, requirements with a stated threshold {len(threshold_rows) if cov else 'unknown (no coverage file)'}"),
         rung('F4 Decision coverage', bool(cov) and bool(supplied_rows) and len(covered) / max(1, len(supplied_rows)) >= 0.8,
-             f"supplied requirements covered {len(covered)}/{len(supplied_rows)}" if cov else 'no coverage file', None if cov else 'run match_coverage.py before placing this rung'),
+             f"client requirements and confirmed benchmarks covered {len(covered)}/{len(supplied_rows)}" if cov else 'no coverage file', None if cov else 'run match_coverage.py before placing this rung'),
     ]
 
     def place(rs):
@@ -166,7 +166,7 @@ def main():
     if not threshold_measures:
         add('functional', 'Exception measures with stated thresholds, driving conditional formatting or a RAG status', 'no threshold or exception measure in evidence' + (f"; {len(threshold_rows)} requirement(s) state a threshold" if cov else ''), [], 'agreed thresholds from the owner', 'S', 'the page shows what needs action, not just what happened')
     if cov and supplied_rows and len(covered) < len(supplied_rows):
-        add('functional', 'Close the ABSENT and NOT_FEASIBLE rows in the coverage matrix in decision order', f"{len(covered)}/{len(supplied_rows)} supplied requirements covered", [], 'sources for the missing dimensions', 'M', 'decision coverage')
+        add('functional', 'Close the ABSENT and NOT_FEASIBLE rows in the coverage matrix in decision order', f"{len(covered)}/{len(supplied_rows)} client requirements and confirmed benchmarks covered", [], 'sources for the missing dimensions', 'M', 'decision coverage')
     payload = {'basis': 'PROPOSED', 'ladders': ladders, 'suggestions': sug,
                'note': 'Placement is the highest contiguous rung whose evidence test passes. Suggestions are the next rung only and each names its trigger. VERIFY items are platform features whose current form must be checked by web search and dated before they go in a report.'}
     (out / 'ladders.json').write_text(json.dumps(payload, indent=2), encoding='utf-8')

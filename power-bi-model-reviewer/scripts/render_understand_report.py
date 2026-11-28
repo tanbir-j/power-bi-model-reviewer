@@ -98,19 +98,19 @@ def section_gaps_backlog(core, checks, hand, cov, lad, findings):
     ladder = {l['name']: l['rung'] for l in hand.get('trust_ladder', [])}
     if cov:
         for r in cov['rows']:
-            if r['provenance'] != 'SUPPLIED':
+            if not r.get('firm'):
                 continue
             if r['status'] == 'NOT_FEASIBLE':
-                gaps.append({'id': r['requirement_id'], 'gap': f"{r['kpi']} ({r['decision'] or 'no decision stated'})", 'kind': 'NOT_FEASIBLE', 'closes_with': f"a source for {', '.join(r['missing_dimensions'])} and a measure with the stated definition"})
+                gaps.append({'id': r['ref'], 'gap': f"{r['kpi']} ({r['decision'] or 'no decision stated'})", 'kind': 'NOT_FEASIBLE', 'closes_with': f"a source for {', '.join(r['missing_dimensions'])} and a measure with the stated definition"})
             elif r['status'] == 'ABSENT':
-                gaps.append({'id': r['requirement_id'], 'gap': f"{r['kpi']} ({r['decision'] or 'no decision stated'})", 'kind': 'ABSENT', 'closes_with': 'a measure with the stated definition' + ('; the control evidence already exists as ' + ', '.join(c['test_id'] for c in r.get('control_evidence', [])) if r.get('control_evidence') else '')})
+                gaps.append({'id': r['ref'], 'gap': f"{r['kpi']} ({r['decision'] or 'no decision stated'})", 'kind': 'ABSENT', 'closes_with': 'a measure with the stated definition' + ('; the control evidence already exists as ' + ', '.join(c['test_id'] for c in r.get('control_evidence', [])) if r.get('control_evidence') else '')})
             elif r['status'] == 'DEFINED_NOT_SURFACED':
-                gaps.append({'id': r['requirement_id'], 'gap': f"{r['kpi']} is defined ({r['matched_measure']}) but on no page", 'kind': 'DEFINED_NOT_SURFACED', 'closes_with': 'a visual on the page that serves the decision'})
+                gaps.append({'id': r['ref'], 'gap': f"{r['kpi']} is defined ({r['matched_measure']}) but on no page", 'kind': 'DEFINED_NOT_SURFACED', 'closes_with': 'a visual on the page that serves the decision'})
             elif r['status'] == 'COVERED' and r.get('matched_measure') and ladder.get(r['matched_measure']) in ('UNDEFINED', None):
-                gaps.append({'id': r['requirement_id'], 'gap': f"{r['kpi']} is covered by {r['matched_measure']}, which is UNDEFINED", 'kind': 'TRUST', 'closes_with': 'a description, a control total and an owner for the measure'})
+                gaps.append({'id': r['ref'], 'gap': f"{r['kpi']} is covered by {r['matched_measure']}, which is UNDEFINED", 'kind': 'TRUST', 'closes_with': 'a description, a control total and an owner for the measure'})
         for r in cov['rows']:
-            if r['provenance'] != 'SUPPLIED' and r['status'] in ('ABSENT', 'NOT_FEASIBLE'):
-                gaps.append({'id': r['requirement_id'], 'gap': f"{r['kpi']}: not found; benchmark unconfirmed ({r['provenance']})", 'kind': 'UNCONFIRMED', 'closes_with': 'the owner confirming whether this KPI is wanted'})
+            if not r.get('firm') and r['status'] in ('ABSENT', 'NOT_FEASIBLE'):
+                gaps.append({'id': r['ref'], 'gap': f"{r['kpi']}: not found; benchmark unconfirmed ({r['provenance']})", 'kind': 'UNCONFIRMED', 'closes_with': 'the client confirming whether this benchmark applies; until then it is a question, not a gap'})
     else:
         md.append('No requirements source; the gap register is limited to trust shortfalls.\n')
     undefined = [n for n, r in ladder.items() if r == 'UNDEFINED']
@@ -201,7 +201,7 @@ def main():
     i = blocks.index('__INSERT_UNDERSTAND__')
     md = blocks[:i] + insert + blocks[i + 1:]
     Path(args.out).write_text('\n'.join(md) + '\n', encoding='utf-8')
-    print(json.dumps({'output': args.out, 'sections': sum(1 for l in md if l.lstrip().startswith('## ')), 'gaps': sum(1 for b in insert for l in b.splitlines() if l.startswith('| R-') or l.startswith('| TRUST'))}))
+    print(json.dumps({'output': args.out, 'sections': sum(1 for l in md if l.lstrip().startswith('## ')), 'gaps': sum(1 for b in insert for l in b.splitlines() if l.startswith('| R-') or l.startswith('| B-') or l.startswith('| TRUST'))}))
 
 
 if __name__ == '__main__':

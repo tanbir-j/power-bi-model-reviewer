@@ -41,7 +41,7 @@ Single-file `report.json` with a stringified visual `config`, a column chart wit
 
 ## templates/requirements.example.json
 
-Seven rows extracted from a notional information strategy document (six SUPPLIED, one WEB_RESEARCH). Against the fixture: Total spend YTD and Spend vs prior year match Amount YTD and Amount PY as candidates; Variance vs budget is an exact match and covered; Variance % is defined but not surfaced; Headcount and Spend by supplier are not feasible (no Employee or Supplier dimension); Ledger control total is absent as a measure and annotated with the passed T-CTRL-01 when the capture pack is merged.
+Six client requirements extracted from a notional information strategy document, and two benchmarks. Against the fixture: Total spend YTD and Spend vs prior year match Amount YTD and Amount PY as candidates; Variance vs budget is an exact match and covered; Variance % is defined but not surfaced; Headcount is not feasible (no Employee dimension); Ledger control total is absent as a measure and annotated with the passed T-CTRL-01 when the capture pack is merged. Benchmark B-001 (Spend by supplier, web research) is unconfirmed, so it is classified but not firm and never a gap; the suite confirms it in a copy and checks that it then counts and that the target design proposes DimSupplier. Benchmark B-002 (Days payable outstanding) is out of scope and is listed, not classified.
 
 ## Previous version (built by the suite)
 
@@ -49,4 +49,4 @@ The diff case derives a plausible earlier version of the PBIP fixture: single-di
 
 ## Running
 
-`python3 tests/run_regression.py` runs intake cases (policy exclusions, four secret shapes, symlink, zip, incomplete, empty, missing), the core assertions above, capture merge, test generation, maps including an unresolved-relationship case, rules with expected counts, the .bim and legacy fixtures, and validator positive and negative cases. 42 cases; all must pass before the scripts are used on a client file.
+`python3 tests/run_regression.py` runs intake cases (policy exclusions, four secret shapes, symlink, zip, incomplete, empty, missing), the core assertions above, capture merge, test generation, maps including an unresolved-relationship case, rules with expected counts, the .bim and legacy fixtures, and validator positive and negative cases. 43 cases; all must pass before the scripts are used on a client file.

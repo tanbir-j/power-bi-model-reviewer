@@ -135,26 +135,27 @@ def main():
     if not cov:
         el('Decision coverage', 'INSUFFICIENT_EVIDENCE', 'no requirements source resolved; run match_coverage.py', [])
     else:
-        sup = [r for r in cov['rows'] if r['provenance'] == 'SUPPLIED']
+        sup = [r for r in cov['rows'] if r.get('firm')]
+        loose = [r for r in cov['rows'] if not r.get('firm')]
         base = sup or cov['rows']
         cvd = sum(1 for r in base if r['status'] == 'COVERED')
         ratio = cvd / max(1, len(base))
         st = 'SUPPORTED' if ratio >= 0.8 else ('CONCERN' if ratio >= 0.5 else 'MATERIAL_CONCERN')
         if not sup:
             st = 'NOT_TESTED'
-        el('Decision coverage', st, f"{cvd}/{len(base)} {'supplied' if sup else 'researched'} requirements covered; provenance {cov['requirements_provenance']}" + (f"; {len(cov.get('unconfirmed_matches', []))} match(es) unconfirmed" if cov.get('unconfirmed_matches') else ''), [])
+        el('Decision coverage', st, f"{cvd}/{len(base)} {'client requirements and confirmed benchmarks' if sup else 'unconfirmed benchmarks'} covered" + (f"; {len(loose)} benchmark(s) unconfirmed" if sup and loose else '') + (f"; {len(cov.get('unconfirmed_matches', []))} match(es) unconfirmed" if cov.get('unconfirmed_matches') else ''), [])
     # 11 open gaps
-    gaps = [r for r in (cov or {}).get('rows', []) if r['provenance'] == 'SUPPLIED' and r['status'] in ('ABSENT', 'NOT_FEASIBLE')] if cov else []
+    gaps = [r for r in (cov or {}).get('rows', []) if r.get('firm') and r['status'] in ('ABSENT', 'NOT_FEASIBLE')] if cov else []
     ladder = hand.get('trust_ladder', [])
     undefined = [l for l in ladder if l['rung'] == 'UNDEFINED']
     if gaps and any(g['status'] == 'NOT_FEASIBLE' for g in gaps):
-        el('Open gaps', 'MATERIAL_CONCERN', f"{len(gaps)} supplied requirement(s) absent, of which {sum(1 for g in gaps if g['status'] == 'NOT_FEASIBLE')} not feasible with the current model; {len(undefined)} measure(s) undefined", [])
+        el('Open gaps', 'MATERIAL_CONCERN', f"{len(gaps)} client requirement(s) or confirmed benchmark(s) absent, of which {sum(1 for g in gaps if g['status'] == 'NOT_FEASIBLE')} not feasible with the current model; {len(undefined)} measure(s) undefined", [])
     elif gaps or len(undefined) > len(ladder) / 2:
-        el('Open gaps', 'CONCERN', f"{len(gaps)} supplied requirement(s) absent; {len(undefined)}/{len(ladder)} measures undefined", [])
+        el('Open gaps', 'CONCERN', f"{len(gaps)} client requirement(s) or confirmed benchmark(s) absent; {len(undefined)}/{len(ladder)} measures undefined", [])
     elif not cov:
         el('Open gaps', 'INSUFFICIENT_EVIDENCE', f"no requirements source; {len(undefined)}/{len(ladder)} measures undefined", [])
     else:
-        el('Open gaps', 'SUPPORTED', 'no supplied requirement absent; most measures defined', [])
+        el('Open gaps', 'SUPPORTED', 'no client requirement or confirmed benchmark absent; most measures defined', [])
 
     model = (core.get('models') or [{}])[0]
     ruleset = sorted({f"{r['family']}" for r in checks['results']})

@@ -43,7 +43,7 @@ Intake is a client-side step. The security boundary is `scripts/prepare_review_p
 2. **Prepared review pack** of PBIP (TMDL + PBIR), `.bim`/TMSL, or loose `.m`/`.pq` files, built by `prepare_review_pack.py`. Preferred for definition-level lineage, Power Query analysis, and report structure and bindings. The strongest evidence is both together.
 3. **External tool exports** as adapters with declared coverage: Tabular Editor BPA results, PBI/Fabric Inspector results, VPAX/VertiPaq Analyzer, DAX Studio timings, Performance Analyzer, Semantic Link Labs outputs, Power BI Modeling MCP exports. Import; do not re-implement. Attribute every imported result to its tool and version.
 4. **Rendered exports** (screenshots, PDF) for report presentation only. A render is one filter state and never establishes model, M or DAX coverage.
-5. **Requirements** for `understand`: whatever the client has, read directly by the reviewer and extracted into the requirements record (`SUPPLIED`); an information strategy and data lineage document is the usual input, and a structured pack from an upstream diagnostic plugs in when one exists. Else web research (`WEB_RESEARCH`), else model knowledge (`MODEL_KNOWLEDGE`). Read `references/benchmark-and-coverage.md`.
+5. **Requirements and benchmarks** for `understand`, kept as two lists. Requirements are what the client asked for: whatever document the client has, read directly by the reviewer; an information strategy and data lineage document is the usual input. Benchmarks are what web research, or model knowledge when there is no web access, suggests a function of this kind reports; they fill in when nothing was supplied or the client source is silent. Read `references/benchmark-and-coverage.md`.
 
 ## Operating rules
 
@@ -140,7 +140,7 @@ Apply `references/handover-pack.md`. The same `derive_handover.py` run produces 
 
 ### 10. Benchmark and coverage [U]
 
-Apply `references/benchmark-and-coverage.md`. Resolve the requirements source in order: supplied documents (typically an information strategy and data lineage document, or any KPI list, deck or spreadsheet the client has) → web research when nothing was supplied → model knowledge when there is no web access. Read the source and extract rows into the requirements record (`schemas/requirements.schema.json`, example in `templates/requirements.example.json`): decision → question → KPI → definition → required grain and dimensions → cadence → threshold or action → accountable role (named owner optional; researched rows carry a typical owner role instead, never the client's) → source tier, each row with provenance (`SUPPLIED`, `WEB_RESEARCH`, `MODEL_KNOWLEDGE`), basis (`OBSERVED` where the source states it, `INFERRED` where derived, `PROPOSED` from research) and a locator. Only the KPI and provenance are mandatory; empty fields are themselves findings. `scripts/match_coverage.py <core> <requirements> <dir>` classifies each row as `COVERED`, `DEFINED_NOT_SURFACED`, `ABSENT` or `NOT_FEASIBLE` from measures, bindings and available fields; token matches are `CANDIDATE` until the reviewer confirms them with `matched_measure`. Scope the benchmark to the model's declared purpose. The skill ships the record shape and the matcher, never the content.
+Apply `references/benchmark-and-coverage.md`. Build one file (`schemas/requirements.schema.json`, example in `templates/requirements.example.json`) with two lists that are never merged. `requirements` holds what the client asked for, extracted from their document with a locator and a basis (`OBSERVED` where the source states it, `INFERRED` where derived): decision → question → KPI → definition → required grain and dimensions → cadence → threshold or action → accountable role. `benchmarks` holds what research or model knowledge suggests, each with provenance, source tier, a source reference and checked date, and an applicability of `UNCONFIRMED`, `IN_SCOPE` or `OUT_OF_SCOPE`. A benchmark is not a requirement. It counts towards coverage and gaps only when the client has confirmed it applies, recorded as `IN_SCOPE` with a note saying who and when; the reviewer never sets that by assertion. Only the KPI is mandatory on either list; empty fields are themselves findings. `scripts/match_coverage.py <core> <requirements> <dir>` classifies each row as `COVERED`, `DEFINED_NOT_SURFACED`, `ABSENT` or `NOT_FEASIBLE`; token matches are `CANDIDATE` until the reviewer confirms them with `matched_measure`. Scope both lists to the model's declared purpose. The skill ships the file shape and the matcher, never the content.
 
 ### 11. Art of the possible (all jobs); gaps and backlog [U]
 
@@ -224,9 +224,9 @@ Use this order in every job; omit sections the job does not include. Lead each s
 
 Derived by `scripts/build_passport.py`. Elements: evidence coverage, grain, relationships, dimensions and conformance, DAX, storage and performance, refresh and Power Query, security, report binding, decision coverage, open gaps. Each carries a condition status (`SUPPORTED`, `CONCERN`, `MATERIAL_CONCERN`, `NOT_TESTED`, `INSUFFICIENT_EVIDENCE`) with evidence refs and, where relevant, "further investigation required" as a legitimate outcome. The passport carries the model identity and definition hash, the review date, adapter and ruleset versions, and the previous passport reference, so a repeat review reports the delta rather than restating the state. No overall score.
 
-## Shared contracts
+## Standalone
 
-Supplied requirements, canonical entities, measure definitions, control requirements and source capabilities enter only through `references/shared-reference-contract.md`. The reviewer proposes changes to an upstream canonical model with evidence and acceptance criteria; it never rewrites one.
+The skill needs no other skill and exchanges no format with one. Client requirements arrive as whatever document the client has and are read by the reviewer; nothing upstream has to emit a particular shape. Where another method or tool has already produced requirements, treat its output as one more client document.
 
 ## Runtime
 
@@ -242,5 +242,5 @@ Read only the relevant adapter: `references/runtime-claude.md`, `references/runt
 - A successful parse does not prove intake completeness; a `FULL_BY_ADAPTER` status is complete for that adapter's scope, not proof the project was complete.
 - A structural candidate is not a demonstrated numerical error.
 - A proposed definition, glossary entry or KPI is not owner-approved unless evidence says so.
-- The benchmark is a starting point unless `SUPPLIED`; a client-specific requirements pack replaces it.
+- A benchmark is a starting point and a question until the client confirms it applies. The client's own requirements always take precedence over it.
 - Automatic remediation, deployment and redesign are outside every job, including `target-design`.

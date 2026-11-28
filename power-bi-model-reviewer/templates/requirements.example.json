@@ -1,7 +1,6 @@
 {
-  "requirements_version": "1.1.0",
+  "requirements_version": "2.0.0",
   "source": {
-    "provenance": "SUPPLIED",
     "documents": [
       {
         "name": "Contoso Finance Information Strategy and Data Lineage v2.docx",
@@ -13,9 +12,18 @@
     ],
     "scope": "management reporting of ledger spend against budget for cost-centre owners",
     "extracted_by": "reviewer",
-    "extracted_on": "2026-09-17"
+    "extracted_on": "2026-09-17",
+    "searches": [
+      {
+        "query": "spend analysis KPIs supplier concentration finance function",
+        "retrieved_on": "2026-09-17",
+        "urls": [
+          "https://example.invalid/spend-analysis-practice"
+        ]
+      }
+    ]
   },
-  "rows": [
+  "requirements": [
     {
       "requirement_id": "R-001",
       "decision": "Approve or challenge monthly cost-centre spend",
@@ -31,8 +39,6 @@
       "cadence": "monthly",
       "threshold_or_action": "Challenge when YTD spend exceeds YTD budget by more than 5%",
       "accountable_role": "Head of FP&A",
-      "source_tier": "common_management_reporting",
-      "provenance": "SUPPLIED",
       "basis": "OBSERVED",
       "locator": "section 4.2",
       "matched_measure": null
@@ -52,8 +58,6 @@
       "cadence": "monthly",
       "threshold_or_action": "Variance over 5% or \u00a350k triggers commentary",
       "accountable_role": "Head of FP&A",
-      "source_tier": "common_management_reporting",
-      "provenance": "SUPPLIED",
       "basis": "OBSERVED",
       "locator": "section 4.2"
     },
@@ -71,8 +75,6 @@
       "cadence": "monthly",
       "threshold_or_action": "as R-002",
       "accountable_role": "Head of FP&A",
-      "source_tier": "common_management_reporting",
-      "provenance": "SUPPLIED",
       "basis": "OBSERVED",
       "locator": "section 4.2"
     },
@@ -90,8 +92,6 @@
       "cadence": "quarterly",
       "threshold_or_action": null,
       "accountable_role": "FP&A analyst",
-      "source_tier": "common_management_reporting",
-      "provenance": "SUPPLIED",
       "basis": "INFERRED",
       "locator": "section 5.1 (implied by the prior-year comparison narrative)"
     },
@@ -110,8 +110,6 @@
       "cadence": "monthly",
       "threshold_or_action": "Freeze when run-rate exceeds budgeted FTE",
       "accountable_role": "HR Business Partner",
-      "source_tier": "common_management_reporting",
-      "provenance": "SUPPLIED",
       "basis": "OBSERVED",
       "locator": "section 4.4"
     },
@@ -128,13 +126,15 @@
       "cadence": "monthly",
       "threshold_or_action": "Any difference blocks sign-off",
       "accountable_role": "Financial Controller",
-      "source_tier": "professional_practice",
-      "provenance": "SUPPLIED",
       "basis": "OBSERVED",
-      "locator": "section 6.1"
-    },
+      "locator": "section 6.1",
+      "control_level": "mandatory reconciliation before sign-off",
+      "acceptance_criteria": "Difference to the trial balance control total is zero at period close"
+    }
+  ],
+  "benchmarks": [
     {
-      "requirement_id": "R-007",
+      "benchmark_id": "B-001",
       "decision": "Manage supplier spend concentration",
       "question": "Which suppliers account for most spend?",
       "kpi": "Spend by supplier",
@@ -144,13 +144,34 @@
         "Date",
         "Supplier"
       ],
-      "cadence": "quarterly",
       "threshold_or_action": "Top 10 suppliers reviewed",
-      "typical_owner_role": "Procurement lead",
-      "source_tier": "common_management_reporting",
+      "applicability": "UNCONFIRMED",
+      "applicability_note": null,
       "provenance": "WEB_RESEARCH",
-      "basis": "PROPOSED",
-      "locator": "https://example.invalid/spend-analysis-practice (retrieved 2026-09-17)"
+      "source_tier": "common_management_reporting",
+      "source_reference": "https://example.invalid/spend-analysis-practice",
+      "checked_date": "2026-09-17",
+      "typical_owner_role": "Procurement lead"
+    },
+    {
+      "benchmark_id": "B-002",
+      "decision": "Manage working capital",
+      "question": "How long do we take to pay suppliers?",
+      "kpi": "Days payable outstanding",
+      "definition": "Average trade payables divided by cost of sales, multiplied by the days in the period",
+      "required_grain": "month",
+      "required_dimensions": [
+        "Date",
+        "Supplier"
+      ],
+      "threshold_or_action": null,
+      "applicability": "OUT_OF_SCOPE",
+      "applicability_note": "Outside the model's declared purpose (ledger spend against budget); it would need the payables subledger. Scoped out by the reviewer from section 1 of the source document.",
+      "provenance": "MODEL_KNOWLEDGE",
+      "source_tier": "common_management_reporting",
+      "source_reference": null,
+      "checked_date": null,
+      "typical_owner_role": "Financial Controller"
     }
   ]
 }

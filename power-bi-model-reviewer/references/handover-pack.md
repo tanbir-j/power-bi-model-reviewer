@@ -36,7 +36,7 @@ Per object: what references it directly (DAX, relationships, sort-by, hierarchie
 
 ## Coverage matrix and gap register
 
-From `benchmark-and-coverage.md`: per KPI in the resolved requirements source, `COVERED`, `DEFINED_NOT_SURFACED`, `ABSENT` or `NOT_FEASIBLE`, with provenance. The gap register is the `ABSENT` and `NOT_FEASIBLE` rows plus the trust-ladder shortfalls, each with what would close it.
+From `benchmark-and-coverage.md`: per KPI, `COVERED`, `DEFINED_NOT_SURFACED`, `ABSENT` or `NOT_FEASIBLE`, with client requirements and benchmarks kept as separate records. The gap register is the `ABSENT` and `NOT_FEASIBLE` rows among requirements and client-confirmed benchmarks, plus the trust-ladder shortfalls, each with what would close it. Unconfirmed benchmarks the model lacks are listed as questions, not gaps.
 
 ## Backlog
 

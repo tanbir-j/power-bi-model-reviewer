@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Match requirement rows to the model and classify coverage.
+"""Match client requirements and benchmarks to the model and classify coverage.
 
     match_coverage.py <evidence-core.json> <requirements.json> <output-dir>
 
@@ -11,9 +11,13 @@ Per row:
 
 Matching is by the reviewer's `matched_measure` when set, else exact normalised name, else token overlap
 between the KPI name/definition and measure names and derived meanings. Anything below exact is a
-CANDIDATE match the reviewer confirms by setting `matched_measure`. Every row carries its provenance and
-basis from the requirements record, so a WEB_RESEARCH row can never read as a client requirement.
-Writes coverage.json and coverage.md; also validates the requirements file against its schema.
+CANDIDATE match the reviewer confirms by setting `matched_measure`.
+
+The input keeps two lists apart: `requirements` (what the client asked for) and `benchmarks` (what research
+or model knowledge suggests). A row is `firm` when it is a client requirement, or a benchmark the client has
+confirmed applies (applicability IN_SCOPE with a note). Only firm rows count towards coverage ratios and gaps.
+An unconfirmed benchmark that the model lacks is "not found; benchmark unconfirmed", never a defect, and an
+out-of-scope benchmark is listed and not classified. Writes coverage.json and coverage.md.
 """
 from __future__ import annotations
 import argparse, json, re, sys
@@ -87,13 +91,33 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     schema_path = Path(__file__).resolve().parent.parent / 'schemas' / 'requirements.schema.json'
     errs = schema_errors(req, json.loads(schema_path.read_text(encoding='utf-8'))) if schema_path.exists() else []
-    # ownership is role-first and provenance-bound: a researched benchmark may say who typically owns a KPI,
-    # never who owns it at this client
-    for r in req.get('rows', []) if not errs else []:
-        if r.get('provenance') != 'SUPPLIED' and (r.get('accountable_role') or r.get('named_owner')):
-            errs.append(f"{r.get('requirement_id')}: accountable_role and named_owner are for SUPPLIED rows only; use typical_owner_role on a {r.get('provenance')} row")
-        if r.get('provenance') == 'SUPPLIED' and r.get('typical_owner_role'):
-            errs.append(f"{r.get('requirement_id')}: typical_owner_role is for researched rows; a SUPPLIED row states accountable_role")
+    if isinstance(req, dict) and 'rows' in req:
+        errs.append('this file uses the earlier single-list format; split `rows` into `requirements` (what the client asked for) and `benchmarks` (what research suggests)')
+    reqs = (req.get('requirements') or []) if isinstance(req, dict) else []
+    bms = (req.get('benchmarks') or []) if isinstance(req, dict) else []
+    if not errs:
+        if not reqs and not bms:
+            errs.append('no requirements and no benchmarks: nothing to match')
+        seen = set()
+        for r in reqs:
+            rid = r['requirement_id']
+            if rid in seen:
+                errs.append(f'{rid}: duplicate id')
+            seen.add(rid)
+            if r.get('typical_owner_role'):
+                errs.append(f'{rid}: typical_owner_role belongs on a benchmark; a client requirement states accountable_role')
+        for b in bms:
+            bid = b['benchmark_id']
+            if bid in seen:
+                errs.append(f'{bid}: duplicate id')
+            seen.add(bid)
+            # a benchmark may say who typically owns a KPI, never who owns it at this client
+            if b.get('accountable_role') or b.get('named_owner'):
+                errs.append(f'{bid}: a benchmark states typical_owner_role, never accountable_role or named_owner; research does not assign ownership at the client')
+            if b['applicability'] in ('IN_SCOPE', 'OUT_OF_SCOPE') and not (b.get('applicability_note') or '').strip():
+                errs.append(f"{bid}: applicability {b['applicability']} needs applicability_note: who confirmed it and when, or why it is out of scope")
+            if b['provenance'] == 'WEB_RESEARCH' and not (b.get('source_reference') and b.get('checked_date')):
+                errs.append(f'{bid}: a WEB_RESEARCH benchmark needs source_reference and checked_date')
     if errs:
         (out / 'coverage.json').write_text(json.dumps({'status': 'INVALID_REQUIREMENTS', 'errors': errs}, indent=2), encoding='utf-8')
         print(json.dumps({'status': 'INVALID_REQUIREMENTS', 'errors': errs[:10]}))
@@ -102,8 +126,11 @@ def main():
     bound = {b['resolved_object_id'] for b in core['report_bindings'] if b.get('resolved_object_id')} | {f.get('resolved_object_id') for f in core['report_filters'] if f.get('resolved_object_id')}
     has_reports = bool(core['reports'])
     controls = [r for r in core.get('runtime_evidence', []) if str(r.get('test_id') or '').startswith('T-CTRL')]
+    items = [('requirement', r) for r in reqs] + [('benchmark', b) for b in bms if b['applicability'] != 'OUT_OF_SCOPE']
+    out_of_scope = [{'ref': b['benchmark_id'], 'kpi': b['kpi'], 'applicability_note': b.get('applicability_note'), 'provenance': b['provenance']} for b in bms if b['applicability'] == 'OUT_OF_SCOPE']
     rows = []
-    for r in req['rows']:
+    for record, r in items:
+        ref = r['requirement_id'] if record == 'requirement' else r['benchmark_id']
         want = tokens(r['kpi']) | tokens(r.get('definition') or '')
         match, basis, score = None, None, 0.0
         if r.get('matched_measure'):
@@ -128,35 +155,52 @@ def main():
         else:
             status = 'NOT_FEASIBLE' if missing else 'ABSENT'
         confidence = 'CONFIRMED' if basis in ('REVIEWER_CONFIRMED', 'EXACT_NAME') else ('CANDIDATE' if match else None)
-        rows.append({'requirement_id': r['requirement_id'], 'kpi': r['kpi'], 'decision': r.get('decision'), 'question': r.get('question'), 'definition': r.get('definition'),
+        applicability = None if record == 'requirement' else r['applicability']
+        rows.append({'ref': ref, 'record': record, 'firm': record == 'requirement' or applicability == 'IN_SCOPE', 'applicability': applicability, 'applicability_note': r.get('applicability_note'),
+                     'kpi': r['kpi'], 'decision': r.get('decision'), 'question': r.get('question'), 'definition': r.get('definition'),
                      'required_grain': r.get('required_grain'), 'cadence': r.get('cadence'), 'threshold_or_action': r.get('threshold_or_action'), 'status': status, 'match_confidence': confidence, 'match_basis': basis,
                      'match_score': round(score, 2) if basis == 'TOKEN_OVERLAP' else None, 'matched_measure': f"[{match['name']}]" if match else None, 'matched_measure_id': match['id'] if match else None,
                      'surfaced_in': sorted({f"{b.get('page')} / {b.get('visual')}" for b in core['report_bindings'] if match and b.get('resolved_object_id') == match['id']}) if match else [],
-                     'required_dimensions': dims, 'missing_dimensions': missing, 'provenance': r['provenance'], 'basis': r['basis'], 'source_tier': r.get('source_tier'),
+                     'required_dimensions': dims, 'missing_dimensions': missing,
+                     'provenance': 'SUPPLIED' if record == 'requirement' else r['provenance'], 'basis': r['basis'] if record == 'requirement' else 'PROPOSED',
+                     'source_tier': r.get('source_tier'), 'source_reference': r.get('source_reference'), 'checked_date': r.get('checked_date'),
                      'accountable_role': r.get('accountable_role'), 'named_owner': r.get('named_owner'), 'typical_owner_role': r.get('typical_owner_role'), 'locator': r.get('locator'),
+                     'control_level': r.get('control_level'), 'acceptance_criteria': r.get('acceptance_criteria'), 'timeliness': r.get('timeliness'), 'horizon': r.get('horizon'),
                      'control_evidence': [{'test_id': c.get('test_id'), 'status': c.get('status'), 'id': c['id']} for c in ctrl],
                      'note': ('no report supplied: COVERED cannot be established; DEFINED_NOT_SURFACED means defined in the model' if (match and not has_reports) else None)})
-    counts = {s: sum(1 for x in rows if x['status'] == s) for s in ('COVERED', 'DEFINED_NOT_SURFACED', 'ABSENT', 'NOT_FEASIBLE')}
-    unconfirmed = [x['requirement_id'] for x in rows if x['match_confidence'] == 'CANDIDATE']
-    payload = {'status': 'OK', 'basis': 'DERIVED', 'requirements_provenance': req['source']['provenance'], 'scope': req['source'].get('scope'), 'documents': req['source'].get('documents', []),
-               'searches': req['source'].get('searches', []), 'report_coverage': 'SUPPLIED' if has_reports else 'NONE', 'counts': counts, 'unconfirmed_matches': unconfirmed, 'rows': rows,
-               'note': 'A KPI absent from the model against an unconfirmed (WEB_RESEARCH or MODEL_KNOWLEDGE) benchmark is "not found; benchmark unconfirmed", never a defect. CANDIDATE matches need the reviewer to set matched_measure.'}
+    statuses = ('COVERED', 'DEFINED_NOT_SURFACED', 'ABSENT', 'NOT_FEASIBLE')
+    counts = {s: sum(1 for x in rows if x['status'] == s) for s in statuses}
+    firm_counts = {s: sum(1 for x in rows if x['firm'] and x['status'] == s) for s in statuses}
+    summary = {'requirements': len(reqs), 'benchmarks_in_scope': sum(1 for b in bms if b['applicability'] == 'IN_SCOPE'),
+               'benchmarks_unconfirmed': sum(1 for b in bms if b['applicability'] == 'UNCONFIRMED'), 'benchmarks_out_of_scope': len(out_of_scope)}
+    unconfirmed = [x['ref'] for x in rows if x['match_confidence'] == 'CANDIDATE']
+    source = req.get('source') or {}
+    payload = {'status': 'OK', 'basis': 'DERIVED', 'summary': summary, 'scope': source.get('scope'), 'documents': source.get('documents', []),
+               'searches': source.get('searches', []), 'report_coverage': 'SUPPLIED' if has_reports else 'NONE', 'counts': counts, 'firm_counts': firm_counts,
+               'unconfirmed_matches': unconfirmed, 'rows': rows, 'out_of_scope': out_of_scope,
+               'note': 'Only client requirements and benchmarks the client has confirmed count towards coverage and gaps. A KPI the model lacks against an unconfirmed benchmark is "not found; benchmark unconfirmed", never a defect. CANDIDATE matches need the reviewer to set matched_measure.'}
     (out / 'coverage.json').write_text(json.dumps(payload, indent=2), encoding='utf-8')
-    md = ['# Coverage matrix (DERIVED)\n', f"Requirements provenance: **{payload['requirements_provenance']}**" + (f"; scope: {payload['scope']}" if payload['scope'] else '') + '.']
+    md = ['# Coverage matrix (DERIVED)\n', f"Client requirements: **{summary['requirements']}**" + (f"; scope: {payload['scope']}" if payload['scope'] else '') + '.',
+          f"Benchmarks: **{len(bms)}** ({summary['benchmarks_in_scope']} confirmed in scope, {summary['benchmarks_unconfirmed']} unconfirmed, {summary['benchmarks_out_of_scope']} out of scope)."]
     if payload['documents']:
-        md.append('Sources: ' + '; '.join(f"{d['name']}" + (f" ({d.get('kind')}, v{d.get('version')})" if d.get('version') else f" ({d.get('kind')})" if d.get('kind') else '') for d in payload['documents']) + '.')
+        md.append('Client sources: ' + '; '.join(f"{d['name']}" + (f" ({d.get('kind')}, v{d.get('version')})" if d.get('version') else f" ({d.get('kind')})" if d.get('kind') else '') for d in payload['documents']) + '.')
     if payload['searches']:
         md.append('Searches: ' + '; '.join(f"\"{s['query']}\" retrieved {s['retrieved_on']}" for s in payload['searches']) + '.')
-    md.append(f"Report coverage: {payload['report_coverage']}. Counts: " + ', '.join(f'{k} {v}' for k, v in counts.items()) + '.\n')
-    md.append('| Req | KPI | Decision | Status | Matched measure | Match | Surfaced in | Missing dimensions | Provenance / basis | Accountable role |\n|---|---|---|---|---|---|---|---|---|---|')
+    md.append(f"Report coverage: {payload['report_coverage']}. Requirements and confirmed benchmarks: " + ', '.join(f'{k} {v}' for k, v in firm_counts.items()) + '. All classified rows: ' + ', '.join(f'{k} {v}' for k, v in counts.items()) + '.\n')
+    md.append('| Ref | Record | KPI | Decision | Status | Matched measure | Match | Surfaced in | Missing dimensions | Source | Role |\n|---|---|---|---|---|---|---|---|---|---|---|')
     for x in rows:
-        md.append(f"| {x['requirement_id']} | {x['kpi']} | {x['decision'] or '-'} | {x['status']} | {x['matched_measure'] or '-'} | {x['match_confidence'] or '-'}" + (f" ({x['match_basis']}{', ' + str(x['match_score']) if x['match_score'] is not None else ''})" if x['match_basis'] else '') +
-                  f" | {', '.join(x['surfaced_in']) or '-'} | {', '.join(x['missing_dimensions']) or '-'} | {x['provenance']} / {x['basis']}" + (f", {x['source_tier']}" if x['source_tier'] else '') + f" | {(x['accountable_role'] or '') + (' (' + x['named_owner'] + ')' if x['named_owner'] else '') or ('typical: ' + x['typical_owner_role'] if x['typical_owner_role'] else '-')} |")
+        record = 'requirement' if x['record'] == 'requirement' else ('benchmark, confirmed in scope' if x['firm'] else 'benchmark, unconfirmed')
+        src = (f"client document, {x['basis']}" + (f", {x['locator']}" if x['locator'] else '')) if x['record'] == 'requirement' else (x['provenance'] + (f", {x['source_tier']}" if x['source_tier'] else '') + (f", checked {x['checked_date']}" if x['checked_date'] else ''))
+        role = (x['accountable_role'] or '') + (' (' + x['named_owner'] + ')' if x['named_owner'] else '') or ('typical: ' + x['typical_owner_role'] if x['typical_owner_role'] else '-')
+        md.append(f"| {x['ref']} | {record} | {x['kpi']} | {x['decision'] or '-'} | {x['status']} | {x['matched_measure'] or '-'} | {x['match_confidence'] or '-'}" + (f" ({x['match_basis']}{', ' + str(x['match_score']) if x['match_score'] is not None else ''})" if x['match_basis'] else '') +
+                  f" | {', '.join(x['surfaced_in']) or '-'} | {', '.join(x['missing_dimensions']) or '-'} | {src} | {role} |")
+    if out_of_scope:
+        md.append('\nOut of scope, noted and not classified: ' + '; '.join(f"{o['ref']} {o['kpi']} ({o['applicability_note']})" for o in out_of_scope))
     if unconfirmed:
         md.append(f"\nCandidate matches to confirm by setting `matched_measure`: {', '.join(unconfirmed)}.")
     md.append('\n' + payload['note'])
     (out / 'coverage.md').write_text('\n'.join(md) + '\n', encoding='utf-8')
-    print(json.dumps({'output_dir': str(out), **counts, 'unconfirmed': len(unconfirmed)}))
+    print(json.dumps({'output_dir': str(out), **counts, 'firm': sum(1 for x in rows if x['firm']), 'unconfirmed': len(unconfirmed)}))
     return 0
 
 

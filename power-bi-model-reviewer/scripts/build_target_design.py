@@ -63,9 +63,9 @@ def main():
     proposed_dims = {}
     if cov:
         for r in cov['rows']:
-            if r['provenance'] == 'SUPPLIED':
+            if r.get('firm'):
                 for d in r.get('missing_dimensions', []):
-                    proposed_dims.setdefault(d, []).append(r['requirement_id'])
+                    proposed_dims.setdefault(d, []).append(r['ref'])
     for d, reqs in proposed_dims.items():
         conformed.append({'name': f'Dim{pascal(d)}', 'key': f'{pascal(d)}Key', 'used_by_facts': [], 'basis': 'PROPOSED', 'change': f"new dimension required by {', '.join(reqs)}; source to be identified", 'evidence': []})
 
@@ -75,7 +75,7 @@ def main():
     req_by_measure = {}
     if cov:
         for r in cov['rows']:
-            if r.get('matched_measure') and r.get('match_confidence') == 'CONFIRMED':
+            if r.get('firm') and r.get('matched_measure') and r.get('match_confidence') == 'CONFIRMED':
                 req_by_measure.setdefault(r['matched_measure'].strip('[]'), []).append(r)
     dup_ids = set()
     seen_expr = {}
@@ -96,14 +96,14 @@ def main():
             reason = 'unused in supplied evidence; confirm lineage before retiring'
         else:
             disp = 'RETAIN'
-            reason = 'in use' if not reqs else 'serves ' + ', '.join(r['requirement_id'] for r in reqs)
+            reason = 'in use' if not reqs else 'serves ' + ', '.join(r['ref'] for r in reqs)
         catalogue.append({'name': m['name'], 'table': m['table'], 'disposition': disp, 'reason': reason, 'definition': (reqs[0].get('definition') if reqs else None) or m.get('description') or (gl.get(m['name']) or {}).get('derived_meaning'),
                           'accountable_role': (reqs[0].get('accountable_role') if reqs else None), 'format_string': m.get('format_string'), 'display_folder': m.get('display_folder'), 'basis': 'OBSERVED' if m.get('description') else 'INFERRED', 'expression': m.get('expression')})
     main_fact = max(facts, key=lambda t: sum(1 for m in core['measures'] if m['table_id'] == t['id']), default=None)
     if cov:
         for r in cov['rows']:
-            if r['provenance'] == 'SUPPLIED' and r['status'] in ('ABSENT', 'NOT_FEASIBLE') and not r.get('control_evidence'):
-                catalogue.append({'name': r['kpi'], 'table': main_fact['name'] if main_fact else 'FactProposed', 'disposition': 'PROPOSED', 'reason': f"{r['requirement_id']} {r['status']}", 'definition': r.get('definition'), 'accountable_role': r.get('accountable_role'),
+            if r.get('firm') and r['status'] in ('ABSENT', 'NOT_FEASIBLE') and not r.get('control_evidence'):
+                catalogue.append({'name': r['kpi'], 'table': main_fact['name'] if main_fact else 'FactProposed', 'disposition': 'PROPOSED', 'reason': f"{r['ref']} {r['status']}", 'definition': r.get('definition'), 'accountable_role': r.get('accountable_role'),
                                   'format_string': None, 'display_folder': 'Proposed', 'basis': 'PROPOSED', 'expression': None, 'requires': r.get('missing_dimensions', [])})
 
     # ---- target bus matrix
