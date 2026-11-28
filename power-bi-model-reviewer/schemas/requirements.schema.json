@@ -174,7 +174,7 @@
               "string",
               "null"
             ],
-            "description": "reviewer-confirmed measure name in the model, overriding the matcher"
+            "description": "reviewer-confirmed measure name in the model, overriding the matcher. Set to NONE to reject a candidate match: the reviewer has looked and no measure in the model is this KPI"
           },
           "notes": {
             "type": [
@@ -350,7 +350,7 @@
               "string",
               "null"
             ],
-            "description": "reviewer-confirmed measure name in the model, overriding the matcher"
+            "description": "reviewer-confirmed measure name in the model, overriding the matcher. Set to NONE to reject a candidate match: the reviewer has looked and no measure in the model is this KPI"
           },
           "notes": {
             "type": [

@@ -605,6 +605,13 @@ def t_coverage_edges():
     run(S / 'match_coverage.py', CORE, p, TMP / 'coverage-confirmed')
     r = {x['ref']: x for x in load(TMP / 'coverage-confirmed' / 'coverage.json')['rows']}
     assert r['R-001']['matched_measure'] == '[Total Amount]' and r['R-001']['match_basis'] == 'REVIEWER_CONFIRMED' and r['R-001']['match_confidence'] == 'CONFIRMED'
+    req['requirements'][0]['matched_measure'] = 'NONE'
+    pn = TMP / 'req-rejected.json'
+    pn.write_text(json.dumps(req), encoding='utf-8')
+    run(S / 'match_coverage.py', CORE, pn, TMP / 'coverage-rejected')
+    cr = load(TMP / 'coverage-rejected' / 'coverage.json')
+    rj = {x['ref']: x for x in cr['rows']}['R-001']
+    assert rj['status'] == 'ABSENT' and rj['matched_measure'] is None and rj['match_basis'] == 'REVIEWER_REJECTED' and 'R-001' not in cr['unconfirmed_matches'], rj
     run(S / 'match_coverage.py', TMP / 'bim-core.json', ROOT / 'templates' / 'requirements.example.json', TMP / 'coverage-bim')
     cb = load(TMP / 'coverage-bim' / 'coverage.json')
     assert cb['report_coverage'] == 'NONE' and cb['counts']['COVERED'] == 0 and any(x['note'] for x in cb['rows'] if x['matched_measure'])
