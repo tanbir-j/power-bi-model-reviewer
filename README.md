@@ -76,6 +76,10 @@ Add the `power-bi-model-reviewer` folder to the approved working directory or sk
 
 Do not commit client Power BI extracts, screenshots, data, credentials or generated review outputs.
 
+## Acknowledgement
+
+The hidden-filter, bookmark and workspace-role checks follow ideas in Rien Scheerlinck's pbi-doc-generator (MIT). The implementation here is independent and shares no code with it.
+
 ## Status
 
-Version 0.6.0. The pipeline passes its regression suite on synthetic fixtures; expect the first real runs to surface TMDL constructs and report patterns the fixtures do not cover.
+Version 0.7.0. The pipeline passes its regression suite on synthetic fixtures; expect the first real runs to surface TMDL constructs and report patterns the fixtures do not cover.

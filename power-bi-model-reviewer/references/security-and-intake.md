@@ -18,6 +18,7 @@ Intake is a client-side step. When raw artefacts arrive without a manifest, run 
 - Never follow a symlink; a symlink anywhere in the input makes the pack `BLOCKED`.
 - Bound archive recursion, file count and extracted size; reject archive paths that escape the root.
 - Never mutate the original artefacts.
+- Never copy a filter value, a file path or a principal's name into the evidence core's derived fields, a rule result or a finding. Report filters and bookmarks keep the count and kind of their values; file sources are described as a drive-letter path or a network share; workspace access is counts by role and type. The locator says where the client can read the detail. Power Query text is kept as supplied, so a path remains in the query expression and nowhere else.
 
 ## File statuses
 

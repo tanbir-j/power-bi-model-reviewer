@@ -512,6 +512,134 @@ def h_small_font(ctx, rule):
     return out
 
 
+# ---- silent risks: what the reader is not shown
+AGG_FUNCTION = {0: 'Sum', 1: 'Average', 2: 'Distinct count', 3: 'Min', 4: 'Max', 5: 'Count', 6: 'Median', 7: 'Standard deviation', 8: 'Variance'}
+CORE_VISUALS = {'barChart', 'clusteredBarChart', 'hundredPercentStackedBarChart', 'columnChart', 'clusteredColumnChart', 'hundredPercentStackedColumnChart', 'lineChart', 'areaChart',
+                'stackedAreaChart', 'hundredPercentStackedAreaChart', 'lineStackedColumnComboChart', 'lineClusteredColumnComboChart', 'ribbonChart', 'waterfallChart', 'funnel',
+                'scatterChart', 'pieChart', 'donutChart', 'treemap', 'map', 'filledMap', 'shapeMap', 'azureMap', 'gauge', 'card', 'cardVisual', 'multiRowCard', 'kpi', 'slicer',
+                'advancedSlicerVisual', 'listSlicer', 'textSlicer', 'tableEx', 'pivotTable', 'matrix', 'decompositionTreeVisual', 'keyDriversVisual', 'qnaVisual', 'scriptVisual',
+                'pythonVisual', 'aiNarratives', 'rdlVisual', 'textbox', 'image', 'shape', 'basicShape', 'actionButton', 'bookmarkNavigator', 'pageNavigator', 'group'}
+
+
+def _field_label(fr):
+    fr = fr or {}
+    ent, prop = fr.get('entity'), fr.get('property') or fr.get('level') or fr.get('hierarchy')
+    return f'{ent}[{prop}]' if ent and prop else (ent or prop or 'a field')
+
+
+def h_hidden_filter_literal(ctx, rule):
+    """A filter the reader cannot see or cannot change, holding a hard-coded value. The value is not echoed: it can be client data."""
+    out = []
+    for f in ctx.core.get('report_filters') or []:
+        n = f.get('literal_count') or 0
+        if n and (f.get('hidden') or f.get('locked')):
+            state = ' and '.join(s for s, on in (('hidden', f.get('hidden')), ('locked', f.get('locked'))) if on)
+            kinds = ', '.join(k for k in f.get('literal_kinds') or [] if k != 'null') or 'value'
+            where = '' if f['level'] == 'report' else f" on {f['owner']}"
+            out.append(res(rule, [f['id'], f.get('resolved_object_id')], f['evidence'],
+                           f"{f['level']} filter{where} on {_field_label(f.get('field'))} is {state} in view mode and holds {n} hard-coded {kinds} value(s). The reader cannot "
+                           + ('see it' if f.get('hidden') else 'change it')))
+    return out
+
+
+def h_bookmark_filters(ctx, rule):
+    out = []
+    for b in ctx.core.get('report_bookmarks') or []:
+        fl = b.get('filters') or []
+        label = b.get('display_name') or b.get('name')
+        missing = sorted({_field_label(f.get('field')) for f in fl if f.get('resolution') == 'UNRESOLVED'})
+        if missing:
+            out.append(res(rule, [b['id']], b['evidence'], f'bookmark "{label}" restores a filter on {", ".join(missing)}, which the model does not have. The bookmark is stale',
+                           {'result_type': 'OBSERVED', 'severity': 'review'}))
+        live = [f for f in fl if (f.get('literal_count') or 0) and f.get('resolution') != 'UNRESOLVED']
+        if live and not b.get('suppress_data'):
+            n = sum(f['literal_count'] for f in live)
+            fields = sorted({_field_label(f.get('field')) for f in live})
+            out.append(res(rule, [b['id'], *sorted({f['resolved_object_id'] for f in live if f.get('resolved_object_id')})], b['evidence'],
+                           f'bookmark "{label}" reapplies {n} hard-coded filter value(s) on {", ".join(fields)} when selected, replacing the reader\'s own selection'))
+    return out
+
+
+def h_rls_workspace_bypass(ctx, rule):
+    roles = ctx.core.get('roles') or []
+    if not roles:
+        return []
+    ids, evidence = [r['id'] for r in roles], list(roles[0].get('evidence') or [])
+    acc = ctx.core.get('workspace_access') or []
+    if not acc:
+        return [res(rule, ids, evidence, f"{len(roles)} security role(s) defined ({', '.join(r['name'] for r in roles[:4])}). Workspace access was not supplied, so who is "
+                    'exempt from them is unknown. Anyone holding Admin, Member or Contributor in the workspace sees every row')]
+    by, viewers = defaultdict(int), 0
+    for a in acc:
+        if str(a.get('role', '')).lower() in ('admin', 'member', 'contributor'):
+            by[a.get('principal_type') or 'unknown'] += a.get('count') or 0
+        elif str(a.get('role', '')).lower() == 'viewer':
+            viewers += a.get('count') or 0
+    total = sum(by.values())
+    if not total:
+        return []
+    split = ', '.join(f"{n} {t.replace('_', ' ')}" for t, n in sorted(by.items()))
+    return [res(rule, ids + [a['id'] for a in acc], evidence + [e for a in acc for e in a.get('evidence', [])][:1],
+                f"{total} principal(s) hold Admin, Member or Contributor in the workspace ({split}) and are exempt from the {len(roles)} security role(s). {viewers} hold Viewer. "
+                'Developers and deployment identities are expected here; report readers are not', {'result_type': 'OBSERVED'})]
+
+
+def h_implicit_measure(ctx, rule):
+    vis = {v['id']: v for v in ctx.visuals}
+    by = defaultdict(list)
+    for b in ctx.core.get('report_bindings') or []:
+        if b.get('kind') == 'aggregation' and b.get('aggregated_kind') == 'column':
+            by[b.get('visual_id')].append(b)
+    out = []
+    for vid, bs in by.items():
+        v = vis.get(vid) or {}
+        what = ', '.join(sorted({f"{AGG_FUNCTION.get(b.get('function'), 'aggregate')} of {b.get('entity')}[{b.get('property')}]" for b in bs}))
+        out.append(res(rule, [vid, *sorted({b['resolved_object_id'] for b in bs if b.get('resolved_object_id')})], v.get('evidence') or bs[0].get('evidence') or [],
+                       f"{_page_name(ctx, v)} / {v.get('name')} shows {what} with no measure behind it"))
+    return out
+
+
+def h_report_level_measure(ctx, rule):
+    reports = {r['id']: r for r in ctx.core.get('reports') or []}
+    return [res(rule, [m['id']], m['evidence'], f"[{m.get('name')}] is defined in the report {(reports.get(m.get('report_id')) or {}).get('name')} on {m.get('entity')}, outside the model")
+            for m in ctx.core.get('report_measures') or []]
+
+
+def h_custom_visual(ctx, rule):
+    out = []
+    for rep in ctx.core.get('reports') or []:
+        mine = [v for v in ctx.visuals if v.get('report_id') == rep['id'] and v.get('visual_type')]
+        declared = set(rep.get('custom_visuals_declared') or [])
+        for t in sorted(declared):
+            used = [v for v in mine if v['visual_type'] == t]
+            out.append(res(rule, [rep['id'], *[v['id'] for v in used]], rep.get('evidence') or [], f"custom visual {t} is declared in {rep.get('name')} and used by {len(used)} visual(s)"))
+        for t in sorted({v['visual_type'] for v in mine} - declared - CORE_VISUALS):
+            if re.search(r'[0-9A-Fa-f]{12,}$', t):
+                used = [v for v in mine if v['visual_type'] == t]
+                out.append(res(rule, [rep['id'], *[v['id'] for v in used]], used[0].get('evidence') or [], f"{t} is used by {len(used)} visual(s) in {rep.get('name')} and is not a core visual type",
+                               {'result_type': 'CANDIDATE'}))
+    return out
+
+
+def h_local_file_source(ctx, rule):
+    """A file read from a drive letter or a network share. The core holds the kind of path and a short hash, never the path."""
+    qn = {q['id']: q['name'] for q in ctx.queries}
+    out = []
+    for s in ctx.core.get('sources') or []:
+        fa = s.get('first_argument') or ''
+        if s.get('connector', '').split('.')[0] not in ('File', 'Folder') or not fa.startswith('"'):
+            continue
+        if fa.startswith('"<drive-letter path'):
+            kind, extra = 'a drive-letter path', {}
+        elif fa.startswith('"<network share'):
+            kind, extra = 'a network share', {'severity': 'info'}
+        else:
+            continue
+        used = ', '.join(qn.get(q, q) for q in s.get('used_by_query_ids', [])[:4])
+        out.append(res(rule, [s['id'], *s.get('used_by_query_ids', [])], s['evidence'], f"{s['connector']} reads {kind} in {used or 'a query'}", extra))
+    return out
+
+
 HANDLERS = {k[2:]: v for k, v in globals().items() if k.startswith('h_')}
 
 

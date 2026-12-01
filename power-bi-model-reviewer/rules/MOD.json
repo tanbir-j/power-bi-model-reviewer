@@ -2,7 +2,7 @@
   "family": "MOD",
   "name": "Model structure",
   "tier": 1,
-  "ruleset_version": "2.1.0",
+  "ruleset_version": "2.2.0",
   "rules": [
     {
       "id": "MOD-001",
@@ -77,6 +77,15 @@
       "result_type": "CANDIDATE",
       "authority": "Kimball, The Data Warehouse Toolkit: conformed dimensions and consolidated facts; Microsoft Learn: Star schema guidance (power-bi/guidance/star-schema)",
       "interpretation": "Tables that share most of their column names usually hold the same thing from different source systems. Facts are candidates to append into one table with a source attribute; dimensions are candidates for one conformed dimension. Confirm grain and definitions match before combining; where they differ, keep them apart and say why."
+    },
+    {
+      "id": "MOD-009",
+      "name": "Security roles can be bypassed by workspace role",
+      "handler": "rls_workspace_bypass",
+      "default_severity": "review",
+      "result_type": "CANDIDATE",
+      "authority": "Microsoft Learn: Row-level security (RLS) with Power BI (power-bi/enterprise/service-admin-rls); Roles in workspaces (power-bi/collaborate-share/service-roles-new-workspaces)",
+      "interpretation": "Row-level security restricts Viewers only. Admins, Members and Contributors can edit the model and see every row. That is intended for developers and deployment identities and a leak for report readers. Ask who holds each role and whether readers reach the report through an app or the Viewer role. Workspace roles are not in the project files; supply counts in the capture pack."
     }
   ]
 }

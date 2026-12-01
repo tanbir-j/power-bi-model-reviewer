@@ -41,7 +41,11 @@ The ladder is the honest answer to "what can I trust": most models arrive with e
 
 ## Dead objects
 
-Measures bound to no visual and referenced by no expression; columns in no relationship, hierarchy, sort-by, expression, filter or visual; tables with none of those; hierarchies bound nowhere; shared expressions nothing consumes; hidden pages no bookmark targets. Every entry carries the report-coverage caveat: usage is judged against the supplied reports only. Thin reports, Excel connections, composite models and Analyze-in-Excel users are not in evidence, so "unused" means "unused in what was supplied", and the recommendation is to confirm with the workspace's lineage view before retiring anything. With no report supplied, the list is limited to objects unreferenced within the model and says so.
+Measures bound to no visual and referenced by no expression; columns in no relationship, hierarchy, sort-by, expression, filter or visual; tables with none of those; hierarchies bound nowhere; shared expressions nothing consumes; hidden pages no bookmark targets. Every entry carries the report-coverage caveat: usage is judged against the supplied reports only. Thin reports, Excel connections, composite models and Analyze-in-Excel users are not in evidence, so "unused" means "unused in what was supplied", and the recommendation is to confirm with the workspace's lineage view before retiring anything. With no report supplied, the list is limited to objects unreferenced within the model and says so. Retirement is in two steps: hide the object, leave it for a full reporting cycle so that anything outside the evidence has time to break and be noticed, then remove it. The skill recommends the sequence and does not generate a script for it.
+
+## What changed since last time
+
+`diff_evidence_cores.py` leads with the changes that alter numbers or break reports, in this order: a measure or calculated column whose definition changed under the same name; a security role added, removed or changed; a hidden or locked filter added or changed; an object removed while a visual or measure used it; a relationship added, removed or changed; a column's data type changed; an object renamed while in use. The first leads because nothing breaks and nothing warns: every figure built on the measure moves. An object removed with no known use is counted and not listed as breaking, with the usual caveat about consumers outside the evidence.
 
 ## Change impact
 

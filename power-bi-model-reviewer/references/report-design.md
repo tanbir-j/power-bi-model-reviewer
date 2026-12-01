@@ -27,6 +27,7 @@ Where a page mixes types, say which principle governs which region.
 - Colour: theme palette size and contrast, explicit overrides, red used for non-alerts, colour as the only encoding. (Knaflic, WCAG) Partly in evidence.
 - Layout: alignment, overlap, reading order, density per page. Position rectangles are in evidence; visual weight is not.
 - Interaction: slicer count, cross-filter defaults (`drillFilterOtherVisuals`), bookmarks, drillthrough wiring, hidden pages reached by nothing.
+- What the reader is not shown: see the section below.
 - Accessibility: alt text, tab order, font floors, contrast. (WCAG 2.1, Microsoft accessibility guidance)
 
 ## Titles
@@ -38,6 +39,16 @@ The reason is mechanical. A Power BI title is static text. The data under it cha
 Knaflic's takeaway title still holds for anything static made from the report: a board pack, a slide, a written commentary. Say so when the client exports pages into one.
 
 Proposed titles are built from the names of the bound fields. They are a starting point; the wording belongs to the owner.
+
+## What the reader is not shown
+
+Three things change what a number means without changing how the page looks. They are tier 1, ahead of every presentation rule.
+
+- A filter that is hidden or locked in view mode and holds a hard-coded value (REP-013). The figures are restricted and the reader cannot see it, or can see it and cannot undo it. Many are deliberate: one entity, no test companies. The risk is a value that has gone stale, a fixed year above all. Ask whether the page says what it is restricted to.
+- A bookmark that restores filters (REP-014). A bookmark saved with data state replaces the reader's selection with the one captured when it was made. A bookmark used only for navigation should have Data cleared. A bookmark that filters on a field the model no longer has is stale and is reported as observed.
+- Security roles and workspace roles (MOD-009). Row-level security restricts Viewers only. Whoever holds Admin, Member or Contributor sees every row. The project files do not say who that is, so without `workspace_access.csv` this is a question; with it, the count is split into users, groups and service principals, because developers and deployment identities belong there and report readers do not.
+
+The value of a filter is never copied into the evidence core, a rule result or a finding. It can be a customer, a cost centre or a person. The core keeps how many values, of what kind, under which operator, and the locator where the client can read them.
 
 ## What each page is for
 

@@ -25,6 +25,14 @@ The features that feed these smells are derived by `build_evidence_core.py` onto
 | Shared expression nothing consumes | dead objects in `handover.json` | abandoned staging logic; a future reader will assume it matters | search other models and dataflows for the name |
 | Duplicate measures | DAX-001, NAV-004 | two definitions of one number; reports drift apart | confirm which is bound where (change impact) |
 
+## Definitions that live outside the model
+
+Three rules find numbers and components the model does not govern.
+
+- GOV-009, a visual that aggregates a raw column. The number has no name, definition, format or owner, and stops working when a calculation group is added. Falsifier: the column is a true additive fact shown once and the client accepts that. Even then, a measure costs one line.
+- GOV-010, a measure defined in the report. No other report, Excel user or reviewer of the model can see it, so the same KPI can exist twice with different definitions. Bindings to it resolve as `REPORT_MEASURE`, not as broken.
+- GOV-011, custom visuals. An inventory, with the question the client must answer: is each one certified or approved under the tenant's policy, and still maintained?
+
 ## Governance posture, stated not scored
 
 The report describes the model's governance posture in a paragraph, evidence by evidence: whether definitions are documented, whether the files are the source of truth, whether environments are parameterised, whether identity is protected, whether refresh is bounded. No score. The Passport carries condition statuses per element.

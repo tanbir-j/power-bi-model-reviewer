@@ -1,0 +1,2 @@
+{"$schema":"https://developer.microsoft.com/json-schemas/fabric/item/report/definition/reportExtension/1.0.0/schema.json","name":"extension",
+ "entities":[{"name":"FactGL","measures":[{"name":"Spend in thousands","dataType":"Double","expression":"DIVIDE([Total Amount], 1000)","formatString":"#,0"}]}]}

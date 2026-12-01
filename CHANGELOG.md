@@ -5,6 +5,20 @@
 - Prepare private GitHub repository structure.
 - Add repository security and contribution guidance.
 
+## 0.7.0
+
+What the reader is not shown, and what changed underneath them.
+
+- REP-013: a filter hidden or locked in view mode that holds a hard-coded value. Tier 1. Legacy single-file reports included.
+- REP-014: a bookmark that restores a saved selection, or filters on a field the model no longer has. Tier 1.
+- MOD-009: security roles that workspace Admins, Members and Contributors are exempt from. A question from the files alone; a count by principal type when the optional `workspace_access.csv` is supplied.
+- GOV-009 (visual aggregating a column with no measure), GOV-010 (measure defined in the report; its bindings now resolve as `REPORT_MEASURE`, not as broken), GOV-011 (custom visuals inventory), PQ-004 (file read from a drive letter or a network share).
+- The re-run diff leads with changes that alter numbers or break reports. A definition changed under the same name comes first.
+- Filter values, file paths and principal names are never copied into derived fields, rule results or findings.
+- The executive assessment gains a line on what is not shown to the reader. Dead objects are retired in two steps: hide, then remove.
+- 62 rules. Regression suite: 50 cases.
+- The filter, bookmark and workspace-role checks follow ideas in pbi-doc-generator (MIT). Independent implementation, no shared code.
+
 ## 0.6.0
 
 - What each page is for: the stated requirements whose measures are bound on it, with their audience. A page that serves none is a question for the owner.

@@ -26,7 +26,9 @@ WATCH = {
     'report_pages': ['display_name', 'hidden', 'page_type', 'visual_count', 'order'],
     'report_visuals': ['visual_type', 'position', 'formatting', 'hidden'],
     'report_bindings': ['kind', 'entity', 'property', 'hierarchy', 'level', 'role', 'resolution'],
-    'report_filters': ['field', 'type', 'resolution'],
+    'report_filters': ['field', 'type', 'resolution', 'hidden', 'locked', 'literal_count', 'operators'],
+    'report_bookmarks': ['target_page', 'suppress_data', 'filters'],
+    'report_measures': ['expression', 'entity'],
     'report_themes': ['data_colors', 'background', 'foreground', 'text_classes'],
     'sources': ['connector', 'first_argument', 'argument_is_parameter'],
 }
@@ -35,7 +37,8 @@ LABEL = {'tables': lambda x: x['name'], 'columns': lambda x: f"{x['table']}[{x['
          'hierarchies': lambda x: f"{x['table']}.{x['name']}", 'partitions': lambda x: f"{x['table']}/{x.get('name')}", 'queries': lambda x: x['name'],
          'roles': lambda x: x['name'], 'calculation_groups': lambda x: x['table'], 'report_pages': lambda x: x.get('display_name') or x['name'],
          'report_visuals': lambda x: f"{x.get('page')} / {x.get('name')}", 'report_bindings': lambda x: f"{x.get('page')} / {x.get('visual')} : {x.get('role')} -> {x.get('entity')}.{x.get('property') or x.get('hierarchy')}",
-         'report_filters': lambda x: f"{x.get('level')} filter {x.get('name')}", 'report_themes': lambda x: x.get('name'), 'sources': lambda x: x.get('name')}
+         'report_filters': lambda x: f"{x.get('level')} filter {x.get('name')}", 'report_themes': lambda x: x.get('name'), 'sources': lambda x: x.get('name'),
+         'report_bookmarks': lambda x: x.get('display_name') or x.get('name'), 'report_measures': lambda x: f"[{x.get('name')}] (report-level)"}
 
 
 def norm(v):
@@ -81,6 +84,101 @@ def diff_section(prev, cur, section):
             'changed': changed, 'probable_renames': renames}
 
 
+CLASS_ORDER = ['DEFINITION_CHANGED', 'SECURITY_CHANGED', 'HIDDEN_FILTER_CHANGED', 'REMOVED_IN_USE', 'FILTER_PATH_CHANGED', 'TYPE_CHANGED', 'RENAMED_IN_USE']
+CLASS_TITLE = {'DEFINITION_CHANGED': 'Same name, different definition', 'SECURITY_CHANGED': 'Security changed', 'HIDDEN_FILTER_CHANGED': 'A filter the reader cannot see or change',
+               'REMOVED_IN_USE': 'Removed while in use', 'FILTER_PATH_CHANGED': 'Filter path changed', 'TYPE_CHANGED': 'Data type changed', 'RENAMED_IN_USE': 'Renamed while in use'}
+
+
+def _usage(core):
+    """object id -> (visual ids that bind or filter on it, measure names whose expression refers to it), from one core."""
+    vis, dep = {}, {}
+    for b in (core.get('report_bindings') or []) + (core.get('report_filters') or []):
+        if b.get('resolved_object_id'):
+            vis.setdefault(b['resolved_object_id'], set()).add(b.get('visual_id') or b.get('id'))
+    for m in core.get('measures') or []:
+        for k in ('measure_dependencies', 'column_dependencies', 'table_dependencies'):
+            for oid_ in m.get(k) or []:
+                dep.setdefault(oid_, set()).add(m['name'])
+    cols_by_table = {}
+    for c in core.get('columns') or []:
+        cols_by_table.setdefault(c.get('table_id'), []).append(c['id'])
+    for t in core.get('tables') or []:  # a table is in use when any of its columns or measures is
+        for cid in cols_by_table.get(t['id'], []):
+            vis.setdefault(t['id'], set()).update(vis.get(cid, set()))
+            dep.setdefault(t['id'], set()).update(dep.get(cid, set()))
+    return vis, dep
+
+
+def breaking_changes(prev, cur, sections):
+    """Which changes alter a number or break a report. A changed definition under an unchanged name comes first:
+    nothing breaks, so nothing warns, and every figure built on it moves."""
+    pv, pd = _usage(prev)
+    cv, cd = _usage(cur)
+    out = []
+
+    def add(cls, label, oid_, detail, visuals=0, dependents=0):
+        out.append({'class': cls, 'label': label, 'id': oid_, 'detail': detail, 'visuals': visuals, 'dependent_measures': dependents, 'basis': 'DERIVED'})
+
+    def used(n_v, n_d):
+        parts = [f'{n_v} visual(s) or filter(s)' if n_v else '', f'{n_d} dependent measure(s)' if n_d else '']
+        return ' and '.join(p for p in parts if p) or 'nothing in the supplied report(s)'
+
+    for sec, noun in (('measures', 'Measure'), ('columns', 'Calculated column')):
+        for ch in sections[sec]['changed']:
+            if 'expression' in ch['changes']:
+                nv, nd = len(cv.get(ch['id'], ())), len(cd.get(ch['id'], ()))
+                add('DEFINITION_CHANGED', ch['label'], ch['id'], f"{noun} {ch['label']} keeps its name and has a new definition. It feeds {used(nv, nd)}, which now show a different number with nothing broken to say so", nv, nd)
+    for ch in sections.get('report_measures', {}).get('changed', []):
+        if 'expression' in ch['changes']:
+            add('DEFINITION_CHANGED', ch['label'], ch['id'], f"Report-level measure {ch['label']} keeps its name and has a new definition")
+    for r in sections['roles']['removed']:
+        add('SECURITY_CHANGED', r['label'], r['id'], f"Security role {r['label']} was removed. Rows it restricted are no longer restricted by it")
+    for r in sections['roles']['added']:
+        add('SECURITY_CHANGED', r['label'], r['id'], f"Security role {r['label']} was added. Readers assigned to it see fewer rows than before")
+    for ch in sections['roles']['changed']:
+        add('SECURITY_CHANGED', ch['label'], ch['id'], f"Security role {ch['label']} has a different filter ({', '.join(sorted(ch['changes']))})")
+    cur_filters = {f['id']: f for f in cur.get('report_filters') or []}
+    for a in sections['report_filters']['added']:
+        f = cur_filters.get(a['id']) or {}
+        if (f.get('hidden') or f.get('locked')) and f.get('literal_count'):
+            add('HIDDEN_FILTER_CHANGED', a['label'], a['id'], f"A hidden or locked {a['label']} with a hard-coded value was added")
+    for ch in sections['report_filters']['changed']:
+        if {'hidden', 'locked', 'literal_count', 'operators'} & set(ch['changes']):
+            f = cur_filters.get(ch['id']) or {}
+            if f.get('hidden') or f.get('locked') or 'hidden' in ch['changes'] or 'locked' in ch['changes']:
+                words = {'hidden': 'whether it is hidden', 'locked': 'whether it is locked', 'literal_count': 'the number of hard-coded values', 'operators': 'its condition'}
+                add('HIDDEN_FILTER_CHANGED', ch['label'], ch['id'], f"The {ch['label']} changed in {', '.join(words[k] for k in sorted(words) if k in ch['changes'])}")
+    quiet = 0
+    for sec, noun in (('measures', 'Measure'), ('columns', 'Column'), ('tables', 'Table')):
+        for r in sections[sec]['removed']:
+            nv, nd = len(pv.get(r['id'], ())), len(pd.get(r['id'], ()))
+            if nv or nd:
+                add('REMOVED_IN_USE', r['label'], r['id'], f"{noun} {r['label']} was removed while {used(nv, nd)} used it", nv, nd)
+            else:
+                quiet += 1
+    for r in sections['relationships']['removed']:
+        add('FILTER_PATH_CHANGED', r['label'], r['id'], f"Relationship {r['label']} was removed. Filters no longer travel along it")
+    for r in sections['relationships']['added']:
+        add('FILTER_PATH_CHANGED', r['label'], r['id'], f"Relationship {r['label']} was added. Filters now travel along it")
+    for ch in sections['relationships']['changed']:
+        keys = sorted(set(ch['changes']) & {'is_active', 'from_cardinality', 'to_cardinality', 'cross_filtering_behavior', 'security_filtering_behavior', 'from_column', 'to_column'})
+        if keys:
+            add('FILTER_PATH_CHANGED', ch['label'], ch['id'], f"Relationship {ch['label']} changed in {', '.join(keys)}")
+    for ch in sections['columns']['changed']:
+        if 'data_type' in ch['changes']:
+            d = ch['changes']['data_type']
+            add('TYPE_CHANGED', ch['label'], ch['id'], f"Column {ch['label']} changed type from {d['before']} to {d['after']}. Joins, sorts and comparisons on it can behave differently",
+                len(cv.get(ch['id'], ())), len(cd.get(ch['id'], ())))
+    for sec in ('measures', 'columns'):
+        for r in sections[sec]['probable_renames']:
+            nv, nd = len(pv.get(r['from_id'], ())), len(pd.get(r['from_id'], ()))
+            if nv or nd:
+                add('RENAMED_IN_USE', f"{r['from']} -> {r['to']}", r['to_id'], f"{r['from']} was renamed to {r['to']} while {used(nv, nd)} used it. Power BI carries a rename into the same "
+                    'project, and not into thin reports, Excel connections or composite models', nv, nd)
+    out.sort(key=lambda b: (CLASS_ORDER.index(b['class']), -(b['visuals'] + b['dependent_measures']), b['label']))
+    return out, quiet
+
+
 def diff_checks(prev, cur, id_map=None):
     if not (prev and cur):
         return None
@@ -123,7 +221,9 @@ def main():
             'directed_cycle_before': pf.get('directed_cycle'), 'directed_cycle_after': cf.get('directed_cycle')}
     summary = {s: {'added': len(d['added']), 'removed': len(d['removed']), 'changed': len(d['changed']), 'probable_renames': len(d['probable_renames'])} for s, d in sections.items()}
     total = sum(v['added'] + v['removed'] + v['changed'] + v['probable_renames'] for v in summary.values())
-    payload = {'basis': 'DERIVED', 'identity': identity, 'summary': summary, 'total_changes': total, 'sections': sections, 'filter_analysis': filt, 'checks': checks,
+    breaking, quiet = breaking_changes(prev, cur, sections)
+    payload = {'basis': 'DERIVED', 'identity': identity, 'summary': summary, 'total_changes': total, 'breaking': breaking, 'removed_without_known_use': quiet,
+               'sections': sections, 'filter_analysis': filt, 'checks': checks,
                'note': 'objects matched by stable id; a rename appears as removed plus added unless flagged as a probable rename; property changes limited to review-relevant fields'}
     (out / 'diff.json').write_text(json.dumps(payload, indent=2), encoding='utf-8')
     md = ['# Since the previous review (DERIVED)\n']
@@ -131,6 +231,19 @@ def main():
               f"Previous core built {identity['previous']['created_at_utc']}, current {identity['current']['created_at_utc']}. {total} change(s) across {sum(1 for v in summary.values() if any(v.values()))} section(s).\n")
     if not identity['same_model_name']:
         md.append('**Warning: model names differ; confirm this is the same model before reading the delta as change.**\n')
+    md.append('## Changes that alter numbers or break reports\n')
+    if breaking:
+        md.append('Read these first. A definition that changes under the same name breaks nothing and warns nobody, so it leads.\n')
+        for cls in CLASS_ORDER:
+            rows = [b for b in breaking if b['class'] == cls]
+            if rows:
+                md.append(f'**{CLASS_TITLE[cls]}**\n')
+                md += [f"- {b['detail']}." for b in rows]
+                md.append('')
+    else:
+        md.append('None. No definition, security role, hidden filter, filter path or data type changed, and nothing in use was removed or renamed.\n')
+    if quiet:
+        md.append(f'{quiet} removed object(s) had no use in the supplied report(s) or measures. Thin reports, Excel connections and composite models are not in evidence.\n')
     for s, d in sections.items():
         if not any((d['added'], d['removed'], d['changed'], d['probable_renames'])):
             continue
@@ -156,7 +269,7 @@ def main():
         for r in checks['resolved']:
             md.append(f"- resolved: {r['rule_id']} (tier {r['tier']}) {r['message']}")
     (out / 'diff.md').write_text('\n'.join(md) + '\n', encoding='utf-8')
-    print(json.dumps({'output_dir': str(out), 'total_changes': total, 'definition_changed': identity['definition_changed'],
+    print(json.dumps({'output_dir': str(out), 'total_changes': total, 'breaking': len(breaking), 'definition_changed': identity['definition_changed'],
                       'checks': {'new': len(checks['new']), 'resolved': len(checks['resolved'])} if checks else None}))
 
 

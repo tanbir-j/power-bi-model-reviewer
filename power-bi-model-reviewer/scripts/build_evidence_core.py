@@ -87,7 +87,7 @@ def new_core():
         'sources': [], 'queries': [], 'tables': [], 'columns': [], 'relationships': [], 'hierarchies': [],
         'measures': [], 'calculated_columns': [], 'calculated_tables': [], 'calculation_groups': [], 'roles': [],
         'partitions': [], 'report_pages': [], 'report_visuals': [], 'report_bindings': [], 'report_filters': [],
-        'report_bookmarks': [], 'report_themes': [], 'runtime_evidence': [], 'external_findings': [],
+        'report_bookmarks': [], 'report_themes': [], 'report_measures': [], 'workspace_access': [], 'runtime_evidence': [], 'external_findings': [],
         'requirements': [], 'control_evidence': [], 'source_capabilities': [],
     }
 
@@ -376,6 +376,7 @@ def load_report(core, root, files, manifest_sha):
             pass
     core['reports'].append({'id': report_id, 'root': root, 'name': Path(root).name.replace('.Report', '') if root else 'report', 'dataset_reference': dataset_ref,
                             'base_theme': r['report'].get('base_theme'), 'custom_theme': r['report'].get('custom_theme'),
+                            'custom_visuals_declared': r['report'].get('custom_visuals_declared') or [],
                             'definition_sha256': hashlib.sha256(''.join(sorted(manifest_sha.get(prefix + p, '') for p in subset)).encode()).hexdigest(),
                             'evidence': [ev(prefix + e['file'], e.get('locator')) for e in r['report'].get('evidence', [])]})
     for a in r['adapters']:
@@ -400,11 +401,17 @@ def load_report(core, root, files, manifest_sha):
                                         **{k: val for k, val in b.items() if k != 'evidence'}, 'resolved_object_id': None, 'resolution': 'UNRESOLVED', 'basis': 'OBSERVED',
                                         'evidence': [ev(prefix + e['file'], e.get('locator')) for e in b.get('evidence', [])]})
     for i, f in enumerate(r['filters']):
-        core['report_filters'].append({'id': oid('filter', report_id, f['level'], f['owner'], f.get('name'), i), 'report_id': report_id, **f, 'resolved_object_id': None, 'basis': 'OBSERVED',
-                                       'evidence': [ev(prefix + 'definition/report.json' if f['level'] == 'report' else prefix + 'definition/pages')]})
+        core['report_filters'].append({'id': oid('filter', report_id, f['level'], f['owner'], f.get('name'), i), 'report_id': report_id,
+                                       **{k: v for k, v in f.items() if not k.startswith('_')}, 'resolved_object_id': None, 'basis': 'OBSERVED',
+                                       'evidence': [ev(prefix + f['_file'], f.get('_locator')) if f.get('_file') else
+                                                    ev(prefix + 'definition/report.json' if f['level'] == 'report' else prefix + 'definition/pages')]})
     for b in r['bookmarks']:
         core['report_bookmarks'].append({'id': oid('bookmark', report_id, b['name']), 'report_id': report_id, **{k: v for k, v in b.items() if k != 'evidence'}, 'basis': 'OBSERVED',
                                          'evidence': [ev(prefix + e['file'], e.get('locator')) for e in b['evidence']]})
+    for m in r.get('report_measures') or []:
+        core['report_measures'].append({'id': oid('report_measure', report_id, m.get('entity'), m.get('name')), 'report_id': report_id,
+                                        **{k: v for k, v in m.items() if k != 'evidence'}, 'basis': 'OBSERVED',
+                                        'evidence': [ev(prefix + e['file'], e.get('locator')) for e in m['evidence']]})
     if r['theme']:
         t = r['theme']
         core['report_themes'].append({'id': oid('theme', report_id, t.get('name')), 'report_id': report_id, **{k: v for k, v in t.items() if k != 'evidence'}, 'basis': 'OBSERVED',
@@ -414,7 +421,7 @@ def load_report(core, root, files, manifest_sha):
 # --------------------------------------------------------------------------- capture pack
 CAPTURE_FILES = {'tables': 'tables', 'columns': 'columns', 'measures': 'measures', 'relationships': 'relationships', 'partitions': 'partitions',
                  'roles': 'roles', 'table_permissions': 'table_permissions', 'hierarchies': 'hierarchies', 'storage_tables': 'storage_tables',
-                 'storage_columns': 'storage_columns', 'storage_segments': 'storage_segments', 'tests': 'tests'}
+                 'storage_columns': 'storage_columns', 'storage_segments': 'storage_segments', 'tests': 'tests', 'workspace_access': 'workspace_access'}
 STORAGE_HIER = re.compile(r'^H\$(?P<table>.+?) \(\d+\)\$(?P<column>.+?) \(\d+\)$')
 
 
@@ -604,6 +611,18 @@ def load_capture_pack(core, cap_dir: Path, pack_rel='capture'):
                     existing['evidence'] += evs
                 else:
                     role['table_permissions'].append({'table': tname, 'filter_expression': r.get('filterexpression'), 'evidence': evs})
+    for f, rows in [loaded.get('workspace_access', (None, []))]:
+        # Counts by workspace role and principal type. Names and addresses are never read into the core, whatever the file holds.
+        agg = {}
+        for r in rows:
+            role = (r.get('role') or r.get('groupuseraccessright') or r.get('workspace_role') or r.get('access') or '').strip().title()
+            ptype = (r.get('principal_type') or r.get('principaltype') or r.get('type') or 'unknown').strip().lower().replace(' ', '_') or 'unknown'
+            if not role:
+                continue
+            agg[(role, ptype)] = agg.get((role, ptype), 0) + int(_num(r.get('count')) or 1)
+        for (role, ptype), n in sorted(agg.items()):
+            core['workspace_access'].append({'id': oid('workspace_access', model_id, role, ptype), 'model_id': model_id, 'role': role, 'principal_type': ptype, 'count': n,
+                                             'basis': 'OBSERVED', 'evidence': [ev(f'{pack_rel}/{f.name}')]})
     for f, rows in [loaded.get('tests', (None, []))]:
         for i, r in enumerate(rows):
             core['runtime_evidence'].append({'id': oid('runtime', 'capture-test', r.get('test_id'), i), 'model_id': model_id, 'kind': 'capture_test', 'test_id': r.get('test_id'),
@@ -658,6 +677,11 @@ def derive_sources(core):
             tail = q['expression'][m.end():m.end() + 200]
             arg = re.match(r'\s*("[^"]*"|[A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_.])|#"[^"]+")', tail)
             first_arg = arg.group(1) if arg else ('<nested-call>' if re.match(r'\s*[A-Za-z_][A-Za-z0-9_]*\.', tail) else None)
+            if ns in ('File', 'Folder') and first_arg and first_arg.startswith('"'):
+                # a file path often carries a person's name: keep its kind and a short hash so sources stay distinct, never the path
+                path = first_arg.strip('"')
+                kind = 'drive-letter path' if re.match(r'[A-Za-z]:[\\/]', path) else ('network share' if path.startswith(('\\\\', '//')) else 'file path')
+                first_arg = f'"<{kind} {hashlib.sha256(path.encode()).hexdigest()[:6]}>"'
             key = (q['model_id'], f'{ns}.{fn}', first_arg)
             if key not in seen:
                 sid = oid('source', q['model_id'], f'{ns}.{fn}', first_arg or '')
@@ -862,8 +886,29 @@ def resolve_bindings(core):
             target = columns.get((ent, prop))
         elif kind == 'hierarchy_level':
             target = hier.get((ent, fr.get('hierarchy')))
+        if target is None and kind == 'measure':
+            # a measure defined in the report itself, outside the model: real, and reported by its own rule
+            rm = next((m for m in core.get('report_measures', []) if m['report_id'] == b.get('report_id') and m.get('name') == prop), None)
+            if rm:
+                b['resolved_object_id'], b['resolution'] = rm['id'], 'REPORT_MEASURE'
+                continue
         b['resolved_object_id'] = target['id'] if target else None
         b['resolution'] = 'RESOLVED' if target else ('UNRESOLVED' if kind in ('measure', 'column', 'aggregation', 'hierarchy_level') else 'NOT_APPLICABLE')
+    for bm in core['report_bookmarks']:
+        for f in bm.get('filters') or []:
+            fr = f.get('field') or {}
+            kind, ent, prop = fr.get('kind'), fr.get('entity'), fr.get('property')
+            if kind == 'measure' or (kind == 'aggregation' and fr.get('aggregated_kind') == 'measure'):
+                cands = measures.get(prop) or []
+                target = next((m for m in cands if m.get('table') == ent), cands[0] if cands else None)
+            elif kind in ('column', 'aggregation'):
+                target = columns.get((ent, prop))
+            elif kind == 'hierarchy_level':
+                target = hier.get((ent, fr.get('hierarchy')))
+            else:
+                target = None
+            f['resolved_object_id'] = target['id'] if target else None
+            f['resolution'] = 'RESOLVED' if target else ('UNRESOLVED' if kind in ('measure', 'column', 'aggregation', 'hierarchy_level') else 'NOT_APPLICABLE')
 
 
 # --------------------------------------------------------------------------- main

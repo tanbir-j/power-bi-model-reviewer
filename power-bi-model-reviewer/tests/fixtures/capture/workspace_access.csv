@@ -1,0 +1,6 @@
+role,principal_type,count
+Admin,group,1
+Member,user,2
+Contributor,user,3
+Contributor,service_principal,1
+Viewer,group,4

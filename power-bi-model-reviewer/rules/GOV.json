@@ -2,7 +2,7 @@
   "family": "GOV",
   "name": "Governance and quality smells",
   "tier": 3,
-  "ruleset_version": "2.0.0",
+  "ruleset_version": "2.1.0",
   "rules": [
     {
       "id": "GOV-001",
@@ -81,6 +81,33 @@
       "result_type": "OBSERVED",
       "authority": "Evidence core capture merge",
       "interpretation": "Objects exist in the deployed model that are not in the files, or the reverse. The review covers the union and says so."
+    },
+    {
+      "id": "GOV-009",
+      "name": "Visual aggregates a column with no measure behind it",
+      "handler": "implicit_measure",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Calculation groups, implicit measures and the discourageImplicitMeasures model property (analysis-services/tabular-models/calculation-groups)",
+      "interpretation": "The number has no name, definition, format or owner in the model, cannot be reused, and stops working if a calculation group is added. Define a measure and bind the visual to it."
+    },
+    {
+      "id": "GOV-010",
+      "name": "Measure defined in the report, outside the model",
+      "handler": "report_level_measure",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Connect to semantic models in the Power BI service, report-level measures (power-bi/connect-data/desktop-report-lifecycle-datasets)",
+      "interpretation": "A report-level measure is invisible to every other report, to Excel and to anyone reviewing the model, so the same KPI can be defined twice and differently. Move shared definitions into the model; keep report-level measures for presentation only."
+    },
+    {
+      "id": "GOV-011",
+      "name": "Custom visual in use",
+      "handler": "custom_visual",
+      "default_severity": "info",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Certified Power BI visuals; organisational visuals (power-bi/developer/visuals/power-bi-custom-visuals-certified)",
+      "interpretation": "Inventory. Confirm each is certified or approved under the tenant's visual policy, still maintained, and exports and prints as the readers need. An undeclared type is inferred from its name."
     }
   ]
 }

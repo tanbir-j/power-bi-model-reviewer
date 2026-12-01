@@ -2,7 +2,7 @@
   "family": "REP",
   "name": "Report design",
   "tier": 4,
-  "ruleset_version": "2.1.0",
+  "ruleset_version": "2.2.0",
   "rules": [
     {
       "id": "REP-001",
@@ -120,6 +120,26 @@
       "result_type": "OBSERVED",
       "authority": "Microsoft Learn: Accessibility: text size; Few: legibility",
       "interpretation": "From explicit visual font sizes and theme text classes. Screen size and audience matter."
+    },
+    {
+      "id": "REP-013",
+      "name": "Hidden or locked filter with a hard-coded value",
+      "handler": "hidden_filter_literal",
+      "tier": 1,
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Format filters in Power BI reports, lock and hide filters (power-bi/create-reports/power-bi-report-filter)",
+      "interpretation": "The figures on the page are restricted in a way the reader cannot see or cannot undo. Often deliberate (a current-entity or exclude-test filter); the risk is a value that has gone stale, such as a fixed year. Read the value at the cited locator and ask whether the page says so."
+    },
+    {
+      "id": "REP-014",
+      "name": "Bookmark that restores filters",
+      "handler": "bookmark_filters",
+      "tier": 1,
+      "default_severity": "info",
+      "result_type": "CANDIDATE",
+      "authority": "Microsoft Learn: Create report bookmarks in Power BI, the Data option captures filters and slicers (power-bi/create-reports/desktop-bookmarks)",
+      "interpretation": "A bookmark that captures data state replaces the reader's selection with the one saved when it was made. Confirm the saved selection is still meant, or clear Data on bookmarks used only for navigation. A bookmark that filters on a field the model no longer has is stale."
     }
   ]
 }
