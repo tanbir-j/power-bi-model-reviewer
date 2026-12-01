@@ -23,7 +23,9 @@ Older Desktop builds without `INFO.VIEW.*` can supply the same information from 
 
 Row-level security does not apply to workspace Admins, Members or Contributors, and workspace roles are not in any project file. `workspace_access.csv` closes that gap with three columns: `role`, `principal_type` (user, group, service_principal) and `count`. A template is in `scripts/capture-pack/`. The client fills it from the workspace's Manage access pane.
 
-Counts only. If the client exports a list with one row per principal instead, the adapter counts the rows and discards every other column, so no name or address reaches the evidence core.
+Counts only, aggregated before the file leaves the client. A file with any column beyond `role`, `principal_type`, `count` and `workspace` is not read: the adapter records a diagnostic and the reviewer deletes the copy. Discarding a name on arrival does not undo it having been sent.
+
+The counts are role assignments, not people. A group is one assignment and can hold hundreds; a person can hold several. The review states the assignments and leaves the number of people unknown unless the client supplies it. The file must describe the workspace that hosts the semantic model, which the review cannot verify and asks the client to confirm.
 
 ## What it is preferred for, and what it does not replace
 

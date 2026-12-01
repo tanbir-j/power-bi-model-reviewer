@@ -10,7 +10,8 @@ the expression or position is identical. Property changes are listed per object 
 that matter to a review. Rule results are matched by rule id and affected object ids.
 """
 from __future__ import annotations
-import argparse, json
+import argparse, hashlib, json, re
+from collections import defaultdict
 from pathlib import Path
 
 WATCH = {
@@ -26,7 +27,7 @@ WATCH = {
     'report_pages': ['display_name', 'hidden', 'page_type', 'visual_count', 'order'],
     'report_visuals': ['visual_type', 'position', 'formatting', 'hidden'],
     'report_bindings': ['kind', 'entity', 'property', 'hierarchy', 'level', 'role', 'resolution'],
-    'report_filters': ['field', 'type', 'resolution', 'hidden', 'locked', 'literal_count', 'operators'],
+    'report_filters': ['field', 'type', 'resolution', 'hidden', 'locked', 'literal_count', 'operators', 'fingerprint'],
     'report_bookmarks': ['target_page', 'suppress_data', 'filters'],
     'report_measures': ['expression', 'entity'],
     'report_themes': ['data_colors', 'background', 'foreground', 'text_classes'],
@@ -39,6 +40,12 @@ LABEL = {'tables': lambda x: x['name'], 'columns': lambda x: f"{x['table']}[{x['
          'report_visuals': lambda x: f"{x.get('page')} / {x.get('name')}", 'report_bindings': lambda x: f"{x.get('page')} / {x.get('visual')} : {x.get('role')} -> {x.get('entity')}.{x.get('property') or x.get('hierarchy')}",
          'report_filters': lambda x: f"{x.get('level')} filter {x.get('name')}", 'report_themes': lambda x: x.get('name'), 'sources': lambda x: x.get('name'),
          'report_bookmarks': lambda x: x.get('display_name') or x.get('name'), 'report_measures': lambda x: f"[{x.get('name')}] (report-level)"}
+
+
+def _masked(text):
+    if not isinstance(text, str):
+        return text
+    return f'<{len(text)} characters, {hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]}>'
 
 
 def norm(v):
@@ -63,6 +70,9 @@ def diff_section(prev, cur, section):
                         for k in sorted(set(a) | set(b)):
                             if norm(a.get(k)) != norm(b.get(k)):
                                 deltas[f'{f}.{k}'] = {'before': a.get(k), 'after': b.get(k)}
+                    elif f == 'expression' and section in ('queries', 'partitions'):
+                        # Power Query text can hold a file path or a server name. Say that it changed, and by how much; do not reprint it.
+                        deltas[f] = {'before': _masked(a), 'after': _masked(b)}
                     else:
                         deltas[f] = {'before': a, 'after': b}
             if deltas:
@@ -87,73 +97,175 @@ def diff_section(prev, cur, section):
 CLASS_ORDER = ['DEFINITION_CHANGED', 'SECURITY_CHANGED', 'HIDDEN_FILTER_CHANGED', 'REMOVED_IN_USE', 'FILTER_PATH_CHANGED', 'TYPE_CHANGED', 'RENAMED_IN_USE']
 CLASS_TITLE = {'DEFINITION_CHANGED': 'Same name, different definition', 'SECURITY_CHANGED': 'Security changed', 'HIDDEN_FILTER_CHANGED': 'A filter the reader cannot see or change',
                'REMOVED_IN_USE': 'Removed while in use', 'FILTER_PATH_CHANGED': 'Filter path changed', 'TYPE_CHANGED': 'Data type changed', 'RENAMED_IN_USE': 'Renamed while in use'}
+USAGE_COVERAGE = ('Followed: visuals and filters bound to the object, measures that depend on it at any depth, and report-level measures that name it. '
+                  'Not followed: calculation items, calculated columns, thin reports, Excel connections and composite models.')
 
 
 def _usage(core):
-    """object id -> (visual ids that bind or filter on it, measure names whose expression refers to it), from one core."""
-    vis, dep = {}, {}
+    """What an object feeds, from one core: the visuals bound to it, and the measures that depend on it at any depth."""
+    direct_vis, deps = defaultdict(set), defaultdict(set)
+    name = {m['id']: f"[{m['name']}]" for m in core.get('measures') or []}
     for b in (core.get('report_bindings') or []) + (core.get('report_filters') or []):
         if b.get('resolved_object_id'):
-            vis.setdefault(b['resolved_object_id'], set()).add(b.get('visual_id') or b.get('id'))
+            direct_vis[b['resolved_object_id']].add(b.get('visual_id') or b.get('id'))
     for m in core.get('measures') or []:
         for k in ('measure_dependencies', 'column_dependencies', 'table_dependencies'):
-            for oid_ in m.get(k) or []:
-                dep.setdefault(oid_, set()).add(m['name'])
-    cols_by_table = {}
-    for c in core.get('columns') or []:
-        cols_by_table.setdefault(c.get('table_id'), []).append(c['id'])
-    for t in core.get('tables') or []:  # a table is in use when any of its columns or measures is
-        for cid in cols_by_table.get(t['id'], []):
-            vis.setdefault(t['id'], set()).update(vis.get(cid, set()))
-            dep.setdefault(t['id'], set()).update(dep.get(cid, set()))
-    return vis, dep
+            for o in m.get(k) or []:
+                deps[o].add(m['id'])
+    by_name = {m['name'].lower(): m['id'] for m in core.get('measures') or []}
+    for rm in core.get('report_measures') or []:  # a report-level measure names model measures in square brackets
+        name[rm['id']] = f"[{rm.get('name')}] (report-level)"
+        for ref in set(re.findall(r'\[([^\]]+)\]', rm.get('expression') or '')):
+            if ref.lower() in by_name:
+                deps[by_name[ref.lower()]].add(rm['id'])
+    for c in core.get('columns') or []:  # a table is in use when any of its columns is
+        direct_vis[c.get('table_id')] |= direct_vis.get(c['id'], set())
+        deps[c.get('table_id')] |= deps.get(c['id'], set())
+
+    def footprint(oid_):
+        seen, stack = set(), list(deps.get(oid_, ()))
+        while stack:
+            x = stack.pop()
+            if x not in seen:
+                seen.add(x)
+                stack.extend(deps.get(x, ()))
+        dv = set(direct_vis.get(oid_, ()))
+        iv = set().union(*[direct_vis.get(m, set()) for m in seen]) - dv if seen else set()
+        return len(dv), len(iv), sorted(name.get(m, m) for m in seen)
+    return footprint
 
 
-def breaking_changes(prev, cur, sections):
-    """Which changes alter a number or break a report. A changed definition under an unchanged name comes first:
-    nothing breaks, so nothing warns, and every figure built on it moves."""
-    pv, pd = _usage(prev)
-    cv, cd = _usage(cur)
+def _feeds(nd, ni, dm):
+    parts = []
+    if nd:
+        parts.append(f'{nd} visual(s) or filter(s) directly')
+    if dm:
+        parts.append(f"{len(dm)} dependent measure(s) ({', '.join(dm[:4])}{' and more' if len(dm) > 4 else ''})" + (f', which feed {ni} more visual(s)' if ni else ''))
+    return ' and '.join(parts) or 'nothing in the supplied report(s)'
+
+
+def _q(name):
+    return "'" + str(name).replace("'", "''") + "'"
+
+
+def equivalence_tests(prev, cur, sections):
+    """For each measure whose definition changed under the same name: DAX that evaluates the previous definition beside the
+    current one, in the current model, at the grand total and across up to three columns the measure is shown against.
+    A changed expression is not proof of a changed number. These tests are what settles it."""
+    pm = {m['id']: m for m in prev.get('measures') or []}
+    cm = {m['id']: m for m in cur.get('measures') or []}
+    cols = {c['id']: c for c in cur.get('columns') or []}
+    vis_of, cols_on = defaultdict(set), defaultdict(list)
+    for b in cur.get('report_bindings') or []:
+        rid = b.get('resolved_object_id')
+        if rid in cm:
+            vis_of[rid].add(b.get('visual_id'))
+        elif b.get('kind') == 'column' and rid in cols:
+            cols_on[b.get('visual_id')].append(rid)
+    defines, rows, tests = [], [], []
+    n = 0
+    for ch in sections['measures']['changed']:
+        if 'expression' not in ch['changes'] or ch['id'] not in pm or ch['id'] not in cm or not pm[ch['id']].get('expression'):
+            continue
+        n += 1
+        m = cm[ch['id']]
+        cur_ref, prev_name = '[' + m['name'].replace(']', ']]') + ']', '__previous ' + m['name'].replace(']', ']]')
+        body = '\n'.join('        ' + line for line in str(pm[ch['id']]['expression']).strip().splitlines())
+        defines.append(f"    MEASURE {_q(m['table'])}[{prev_name}] =\n{body}")
+        differs = f'NOT ({cur_ref} == [{prev_name}])'
+        contexts = [('at the grand total', f'IF({differs}, 1, 0)')]
+        seen = []
+        for v in sorted(x for x in vis_of.get(ch['id'], ()) if x):
+            for cid in cols_on.get(v, []):
+                if cid not in seen:
+                    seen.append(cid)
+        for cid in seen[:3]:
+            c = cols[cid]
+            contexts.append((f"by {c['table']}[{c['name']}]", f"COUNTROWS(FILTER(VALUES({_q(c['table'])}[{c['name']}]), {differs})) + 0"))
+        for i, (label, expr) in enumerate(contexts, 1):
+            tid = f'T-EQV-{n:02d}-{i:02d}'
+            subject = f"[{m['name']}] previous against current definition, {label}".replace('"', '""')
+            rows.append(f'    ROW(\n        "test_id", "{tid}",\n        "subject", "{subject}",\n        "result", {expr},\n        "expected", 0,\n'
+                        f'        "status", IF({expr} = 0, "PASS", "FAIL")\n    )')
+            tests.append({'test_id': tid, 'measure_id': ch['id'], 'measure': f"[{m['name']}]", 'context': label})
+    if not rows:
+        return None, []
+    dax = ('// Equivalence tests - generated by diff_evidence_cores.py. Run in DAX query view against the CURRENT model; export as tests.csv.\n'
+           '// Each previous definition is restated as a query-scoped measure and compared with the current measure. The result is a count of\n'
+           '// contexts where they differ, so nothing but counts leaves the model. PASS on every row shows the result is unchanged in the contexts\n'
+           '// tested. It does not prove equivalence everywhere. The comparison is strict, so BLANK and 0 count as different.\n'
+           '// The previous definition runs in the current model: if something it depends on has also changed, test that measure as well.\n'
+           'DEFINE\n' + '\n'.join(defines) + '\nEVALUATE\n' + ('UNION(\n' + ',\n'.join(rows) + '\n)\n' if len(rows) > 1 else rows[0].strip() + '\n'))
+    return dax, tests
+
+
+def breaking_changes(prev, cur, sections, tests=()):
+    """Which changes can alter a number or break a report. A changed definition under an unchanged name comes first: nothing
+    breaks, so nothing warns. Whether the number changed is not established here; the equivalence tests establish it."""
+    fp_prev, fp_cur = _usage(prev), _usage(cur)
     out = []
 
-    def add(cls, label, oid_, detail, visuals=0, dependents=0):
-        out.append({'class': cls, 'label': label, 'id': oid_, 'detail': detail, 'visuals': visuals, 'dependent_measures': dependents, 'basis': 'DERIVED'})
+    def add(cls, label, oid_, detail, foot=(0, 0, ()), **extra):
+        nd, ni, dm = foot
+        out.append({'class': cls, 'label': label, 'id': oid_, 'detail': detail, 'visuals_direct': nd, 'visuals_indirect': ni, 'dependent_measures': list(dm), 'basis': 'DERIVED', **extra})
 
-    def used(n_v, n_d):
-        parts = [f'{n_v} visual(s) or filter(s)' if n_v else '', f'{n_d} dependent measure(s)' if n_d else '']
-        return ' and '.join(p for p in parts if p) or 'nothing in the supplied report(s)'
-
+    test_ids = defaultdict(list)
+    for t in tests:
+        test_ids[t['measure_id']].append(t['test_id'])
     for sec, noun in (('measures', 'Measure'), ('columns', 'Calculated column')):
         for ch in sections[sec]['changed']:
             if 'expression' in ch['changes']:
-                nv, nd = len(cv.get(ch['id'], ())), len(cd.get(ch['id'], ()))
-                add('DEFINITION_CHANGED', ch['label'], ch['id'], f"{noun} {ch['label']} keeps its name and has a new definition. It feeds {used(nv, nd)}, which now show a different number with nothing broken to say so", nv, nd)
+                foot = fp_cur(ch['id'])
+                ids = test_ids.get(ch['id'], [])
+                how = (f" Run {ids[0]} to {ids[-1]} in equivalence-tests.dax" if len(ids) > 1 else (f' Run {ids[0]} in equivalence-tests.dax' if ids else ' No equivalence test could be generated for it'))
+                add('DEFINITION_CHANGED', ch['label'], ch['id'], f"{noun} {ch['label']} keeps its name and has a new definition. Whether its result changed has not been established."
+                    f"{how}. It feeds {_feeds(*foot)}", foot, numerical_equivalence='NOT_ESTABLISHED', equivalence_tests=ids)
     for ch in sections.get('report_measures', {}).get('changed', []):
         if 'expression' in ch['changes']:
-            add('DEFINITION_CHANGED', ch['label'], ch['id'], f"Report-level measure {ch['label']} keeps its name and has a new definition")
+            add('DEFINITION_CHANGED', ch['label'], ch['id'], f"Report-level measure {ch['label']} keeps its name and has a new definition. Whether its result changed has not been established",
+                fp_cur(ch['id']), numerical_equivalence='NOT_ESTABLISHED', equivalence_tests=[])
     for r in sections['roles']['removed']:
         add('SECURITY_CHANGED', r['label'], r['id'], f"Security role {r['label']} was removed. Rows it restricted are no longer restricted by it")
     for r in sections['roles']['added']:
         add('SECURITY_CHANGED', r['label'], r['id'], f"Security role {r['label']} was added. Readers assigned to it see fewer rows than before")
     for ch in sections['roles']['changed']:
         add('SECURITY_CHANGED', ch['label'], ch['id'], f"Security role {ch['label']} has a different filter ({', '.join(sorted(ch['changes']))})")
-    cur_filters = {f['id']: f for f in cur.get('report_filters') or []}
+    pf = {f['id']: f for f in prev.get('report_filters') or []}
+    cf = {f['id']: f for f in cur.get('report_filters') or []}
+
+    def restricted(f):
+        return bool(f) and bool(f.get('hidden') or f.get('locked')) and (f.get('literal_count') or 0) > 0
+
     for a in sections['report_filters']['added']:
-        f = cur_filters.get(a['id']) or {}
-        if (f.get('hidden') or f.get('locked')) and f.get('literal_count'):
-            add('HIDDEN_FILTER_CHANGED', a['label'], a['id'], f"A hidden or locked {a['label']} with a hard-coded value was added")
+        if restricted(cf.get(a['id'])):
+            add('HIDDEN_FILTER_CHANGED', a['label'], a['id'], f"A hidden or locked {a['label']} with a hard-coded value was added. The population the report shows may have narrowed")
+    for r in sections['report_filters']['removed']:
+        if restricted(pf.get(r['id'])):
+            add('HIDDEN_FILTER_CHANGED', r['label'], r['id'], f"A hidden or locked {r['label']} with a hard-coded value was removed. The population the report shows may have widened")
     for ch in sections['report_filters']['changed']:
-        if {'hidden', 'locked', 'literal_count', 'operators'} & set(ch['changes']):
-            f = cur_filters.get(ch['id']) or {}
-            if f.get('hidden') or f.get('locked') or 'hidden' in ch['changes'] or 'locked' in ch['changes']:
-                words = {'hidden': 'whether it is hidden', 'locked': 'whether it is locked', 'literal_count': 'the number of hard-coded values', 'operators': 'its condition'}
-                add('HIDDEN_FILTER_CHANGED', ch['label'], ch['id'], f"The {ch['label']} changed in {', '.join(words[k] for k in sorted(words) if k in ch['changes'])}")
+        if not (restricted(pf.get(ch['id'])) or restricted(cf.get(ch['id']))):
+            continue
+        keys, said = set(ch['changes']), []
+        if any(k == 'field' or k.startswith('field.') for k in keys):
+            said.append('the field it filters')
+        if 'hidden' in keys:
+            said.append('whether it is hidden')
+        if 'locked' in keys:
+            said.append('whether it is locked')
+        if 'literal_count' in keys:
+            said.append('the number of hard-coded values')
+        elif 'fingerprint' in keys:
+            said.append('its hard-coded value(s), which are not shown here')
+        if 'operators' in keys:
+            said.append('its condition')
+        if said:
+            add('HIDDEN_FILTER_CHANGED', ch['label'], ch['id'], f"The {ch['label']} changed in {', '.join(said)}")
     quiet = 0
     for sec, noun in (('measures', 'Measure'), ('columns', 'Column'), ('tables', 'Table')):
         for r in sections[sec]['removed']:
-            nv, nd = len(pv.get(r['id'], ())), len(pd.get(r['id'], ()))
-            if nv or nd:
-                add('REMOVED_IN_USE', r['label'], r['id'], f"{noun} {r['label']} was removed while {used(nv, nd)} used it", nv, nd)
+            foot = fp_prev(r['id'])
+            if foot[0] or foot[2]:
+                add('REMOVED_IN_USE', r['label'], r['id'], f"{noun} {r['label']} was removed while it fed {_feeds(*foot)}", foot)
             else:
                 quiet += 1
     for r in sections['relationships']['removed']:
@@ -167,15 +279,14 @@ def breaking_changes(prev, cur, sections):
     for ch in sections['columns']['changed']:
         if 'data_type' in ch['changes']:
             d = ch['changes']['data_type']
-            add('TYPE_CHANGED', ch['label'], ch['id'], f"Column {ch['label']} changed type from {d['before']} to {d['after']}. Joins, sorts and comparisons on it can behave differently",
-                len(cv.get(ch['id'], ())), len(cd.get(ch['id'], ())))
+            add('TYPE_CHANGED', ch['label'], ch['id'], f"Column {ch['label']} changed type from {d['before']} to {d['after']}. Joins, sorts and comparisons on it can behave differently", fp_cur(ch['id']))
     for sec in ('measures', 'columns'):
         for r in sections[sec]['probable_renames']:
-            nv, nd = len(pv.get(r['from_id'], ())), len(pd.get(r['from_id'], ()))
-            if nv or nd:
-                add('RENAMED_IN_USE', f"{r['from']} -> {r['to']}", r['to_id'], f"{r['from']} was renamed to {r['to']} while {used(nv, nd)} used it. Power BI carries a rename into the same "
-                    'project, and not into thin reports, Excel connections or composite models', nv, nd)
-    out.sort(key=lambda b: (CLASS_ORDER.index(b['class']), -(b['visuals'] + b['dependent_measures']), b['label']))
+            foot = fp_prev(r['from_id'])
+            if foot[0] or foot[2]:
+                add('RENAMED_IN_USE', f"{r['from']} -> {r['to']}", r['to_id'], f"{r['from']} was renamed to {r['to']} while it fed {_feeds(*foot)}. Power BI carries a rename into the same "
+                    'project, and not into thin reports, Excel connections or composite models', foot)
+    out.sort(key=lambda b: (CLASS_ORDER.index(b['class']), -(b['visuals_direct'] + b['visuals_indirect'] + len(b['dependent_measures'])), b['label']))
     return out, quiet
 
 
@@ -221,8 +332,12 @@ def main():
             'directed_cycle_before': pf.get('directed_cycle'), 'directed_cycle_after': cf.get('directed_cycle')}
     summary = {s: {'added': len(d['added']), 'removed': len(d['removed']), 'changed': len(d['changed']), 'probable_renames': len(d['probable_renames'])} for s, d in sections.items()}
     total = sum(v['added'] + v['removed'] + v['changed'] + v['probable_renames'] for v in summary.values())
-    breaking, quiet = breaking_changes(prev, cur, sections)
+    eq_dax, eq_tests = equivalence_tests(prev, cur, sections)
+    breaking, quiet = breaking_changes(prev, cur, sections, eq_tests)
+    if eq_dax:
+        (out / 'equivalence-tests.dax').write_text(eq_dax, encoding='utf-8')
     payload = {'basis': 'DERIVED', 'identity': identity, 'summary': summary, 'total_changes': total, 'breaking': breaking, 'removed_without_known_use': quiet,
+               'equivalence_tests': eq_tests, 'usage_coverage': USAGE_COVERAGE,
                'sections': sections, 'filter_analysis': filt, 'checks': checks,
                'note': 'objects matched by stable id; a rename appears as removed plus added unless flagged as a probable rename; property changes limited to review-relevant fields'}
     (out / 'diff.json').write_text(json.dumps(payload, indent=2), encoding='utf-8')
@@ -231,9 +346,11 @@ def main():
               f"Previous core built {identity['previous']['created_at_utc']}, current {identity['current']['created_at_utc']}. {total} change(s) across {sum(1 for v in summary.values() if any(v.values()))} section(s).\n")
     if not identity['same_model_name']:
         md.append('**Warning: model names differ; confirm this is the same model before reading the delta as change.**\n')
-    md.append('## Changes that alter numbers or break reports\n')
+    md.append('## Changes that can alter numbers or break reports\n')
     if breaking:
-        md.append('Read these first. A definition that changes under the same name breaks nothing and warns nobody, so it leads.\n')
+        md.append('Read these first. A definition that changes under the same name breaks nothing and warns nobody, so it leads. A changed expression is not proof of a changed number: '
+                  + ('run `equivalence-tests.dax` against the current model and return the result as tests.csv. A PASS shows the result is unchanged in the contexts tested, not everywhere.\n' if eq_tests else 'no equivalence test was needed here.\n'))
+        md.append(USAGE_COVERAGE + '\n')
         for cls in CLASS_ORDER:
             rows = [b for b in breaking if b['class'] == cls]
             if rows:

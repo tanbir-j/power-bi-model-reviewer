@@ -2,7 +2,7 @@
   "family": "MOD",
   "name": "Model structure",
   "tier": 1,
-  "ruleset_version": "2.2.0",
+  "ruleset_version": "2.2.1",
   "rules": [
     {
       "id": "MOD-001",
@@ -85,7 +85,7 @@
       "default_severity": "review",
       "result_type": "CANDIDATE",
       "authority": "Microsoft Learn: Row-level security (RLS) with Power BI (power-bi/enterprise/service-admin-rls); Roles in workspaces (power-bi/collaborate-share/service-roles-new-workspaces)",
-      "interpretation": "Row-level security restricts Viewers only. Admins, Members and Contributors can edit the model and see every row. That is intended for developers and deployment identities and a leak for report readers. Ask who holds each role and whether readers reach the report through an app or the Viewer role. Workspace roles are not in the project files; supply counts in the capture pack."
+      "interpretation": "Row-level security restricts Viewers only. Admins, Members and Contributors can edit the model and see every row. That is intended for developers and deployment identities and a leak for report readers. Counts are role assignments, not people: a group is one assignment and can hold hundreds. Ask who holds each role and whether readers reach the report through an app or the Viewer role. Workspace roles are not in the project files; supply counts in the capture pack."
     }
   ]
 }

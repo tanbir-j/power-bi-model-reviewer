@@ -578,10 +578,15 @@ def h_rls_workspace_bypass(ctx, rule):
     total = sum(by.values())
     if not total:
         return []
-    split = ', '.join(f"{n} {t.replace('_', ' ')}" for t, n in sorted(by.items()))
+    groups = by.get('group', 0)
+    split = ', '.join(f"{n} to {t.replace('_', ' ')}s" for t, n in sorted(by.items()))
+    people = ('A group can hold any number of people, so how many people are exempt is not known' if groups
+              else 'A person can hold more than one assignment, so this is an upper bound on people')
     return [res(rule, ids + [a['id'] for a in acc], evidence + [e for a in acc for e in a.get('evidence', [])][:1],
-                f"{total} principal(s) hold Admin, Member or Contributor in the workspace ({split}) and are exempt from the {len(roles)} security role(s). {viewers} hold Viewer. "
-                'Developers and deployment identities are expected here; report readers are not', {'result_type': 'OBSERVED'})]
+                f"{total} workspace role assignment(s) at Admin, Member or Contributor ({split}) are exempt from the {len(roles)} security role(s). {people}. "
+                f"{viewers} assignment(s) at Viewer. Developers and deployment identities are expected here; report readers are not. "
+                'The counts are as supplied: confirm they are for the workspace that hosts this semantic model',
+                {'result_type': 'OBSERVED', 'assignments': total, 'group_assignments': groups})]
 
 
 def h_implicit_measure(ctx, rule):
@@ -601,8 +606,22 @@ def h_implicit_measure(ctx, rule):
 
 def h_report_level_measure(ctx, rule):
     reports = {r['id']: r for r in ctx.core.get('reports') or []}
-    return [res(rule, [m['id']], m['evidence'], f"[{m.get('name')}] is defined in the report {(reports.get(m.get('report_id')) or {}).get('name')} on {m.get('entity')}, outside the model")
-            for m in ctx.core.get('report_measures') or []]
+    squash = lambda e: re.sub(r'\s+', '', str(e or '')).lower()
+    by_expr, by_name = {}, {}
+    for m in ctx.measures:
+        by_expr.setdefault(squash(m.get('expression')), m)
+        by_name.setdefault(str(m.get('name')).lower(), m)
+    out = []
+    for m in ctx.core.get('report_measures') or []:
+        twin, namesake = by_expr.get(squash(m.get('expression'))), by_name.get(str(m.get('name')).lower())
+        note = ''
+        if twin and m.get('expression'):
+            note = f". Its expression is the same as the model measure [{twin['name']}]: a duplicate to remove, not a competing definition"
+        elif namesake:
+            note = f". The model has a measure of the same name with a different expression: one name, two definitions"
+        out.append(res(rule, [m['id'], *([twin['id']] if twin and m.get('expression') else [])], m['evidence'],
+                       f"[{m.get('name')}] is defined in the report {(reports.get(m.get('report_id')) or {}).get('name')} on {m.get('entity')}, outside the model{note}"))
+    return out
 
 
 def h_custom_visual(ctx, rule):

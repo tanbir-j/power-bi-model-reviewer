@@ -48,7 +48,7 @@ Three things change what a number means without changing how the page looks. The
 - A bookmark that restores filters (REP-014). A bookmark saved with data state replaces the reader's selection with the one captured when it was made. A bookmark used only for navigation should have Data cleared. A bookmark that filters on a field the model no longer has is stale and is reported as observed.
 - Security roles and workspace roles (MOD-009). Row-level security restricts Viewers only. Whoever holds Admin, Member or Contributor sees every row. The project files do not say who that is, so without `workspace_access.csv` this is a question; with it, the count is split into users, groups and service principals, because developers and deployment identities belong there and report readers do not.
 
-The value of a filter is never copied into the evidence core, a rule result or a finding. It can be a customer, a cost centre or a person. The core keeps how many values, of what kind, under which operator, and the locator where the client can read them.
+The value of a filter is never copied into the evidence core, a rule result or a finding. It can be a customer, a cost centre or a person. The core keeps how many values, of what kind, under which operator, a short fingerprint of the condition, and the locator where the client can read them. The fingerprint lets a repeat review see that a value changed. It is a change detector and not protection: it is truncated, and someone holding the core could test guesses against it where the possible values are few.
 
 ## What each page is for
 

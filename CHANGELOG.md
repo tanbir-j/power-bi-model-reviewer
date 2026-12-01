@@ -5,6 +5,18 @@
 - Prepare private GitHub repository structure.
 - Add repository security and contribution guidance.
 
+## 0.7.1
+
+Corrections from an external review of 0.7.0.
+
+- A hidden or locked filter whose value changes is now detected, from a fingerprint of the condition. Its removal and a change of field are reported too. No value is kept or shown.
+- A changed definition is reported as changed, with numerical equivalence not established. The diff no longer says the number is different. It writes `equivalence-tests.dax` so the client can settle it.
+- Reach is followed through dependent measures at any depth and report-level measures. What is not followed is stated.
+- Workspace access is described as role assignments, not people, with group size unknown. A file carrying names or addresses is refused, not trimmed.
+- The diff reports a changed Power Query expression by length and hash and does not reprint it. A regression case checks the whole output chain for paths, filter values and names.
+- GOV-010 says when a report-level measure duplicates a model measure and when it shares a name with a different definition.
+- Regression suite: 54 cases.
+
 ## 0.7.0
 
 What the reader is not shown, and what changed underneath them.

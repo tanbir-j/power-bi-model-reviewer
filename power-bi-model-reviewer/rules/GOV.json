@@ -2,7 +2,7 @@
   "family": "GOV",
   "name": "Governance and quality smells",
   "tier": 3,
-  "ruleset_version": "2.1.0",
+  "ruleset_version": "2.1.1",
   "rules": [
     {
       "id": "GOV-001",
@@ -98,7 +98,7 @@
       "default_severity": "review",
       "result_type": "OBSERVED",
       "authority": "Microsoft Learn: Connect to semantic models in the Power BI service, report-level measures (power-bi/connect-data/desktop-report-lifecycle-datasets)",
-      "interpretation": "A report-level measure is invisible to every other report, to Excel and to anyone reviewing the model, so the same KPI can be defined twice and differently. Move shared definitions into the model; keep report-level measures for presentation only."
+      "interpretation": "A report-level measure is invisible to every other report, to Excel and to anyone reviewing the model, so the same KPI can be defined twice and differently. Move shared definitions into the model; keep report-level measures for presentation only. Whether a report-level measure is a presentation detail or a competing business definition is a judgement for the reviewer; the rule states only what the files show."
     },
     {
       "id": "GOV-011",

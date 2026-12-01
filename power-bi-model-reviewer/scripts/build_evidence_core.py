@@ -612,11 +612,18 @@ def load_capture_pack(core, cap_dir: Path, pack_rel='capture'):
                 else:
                     role['table_permissions'].append({'table': tname, 'filter_expression': r.get('filterexpression'), 'evidence': evs})
     for f, rows in [loaded.get('workspace_access', (None, []))]:
-        # Counts by workspace role and principal type. Names and addresses are never read into the core, whatever the file holds.
+        # Counts of role assignments by workspace role and principal type. The file must arrive aggregated: a file that
+        # carries anything else (a name, an address, an identifier) is not read, because discarding a name here does
+        # not undo it having been sent.
+        extra = sorted({k for r in rows for k in r} - {'role', 'principal_type', 'count', 'workspace'}) if f else []
+        if extra:
+            core['diagnostics'].append({'file': f'{pack_rel}/{f.name}', 'issue': f'workspace access was not read: the file has {len(extra)} column(s) beyond role, principal_type and count. '
+                                        'Aggregate it to counts before it leaves the client, resupply it, and delete this copy'})
+            rows = []
         agg = {}
         for r in rows:
-            role = (r.get('role') or r.get('groupuseraccessright') or r.get('workspace_role') or r.get('access') or '').strip().title()
-            ptype = (r.get('principal_type') or r.get('principaltype') or r.get('type') or 'unknown').strip().lower().replace(' ', '_') or 'unknown'
+            role = (r.get('role') or '').strip().title()
+            ptype = (r.get('principal_type') or 'unknown').strip().lower().replace(' ', '_') or 'unknown'
             if not role:
                 continue
             agg[(role, ptype)] = agg.get((role, ptype), 0) + int(_num(r.get('count')) or 1)
