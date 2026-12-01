@@ -11,6 +11,8 @@ Rules are declarative JSON in `rules/<FAMILY>.json`, run by `scripts/run_structu
 
 Two rules look for structure repeated where a dimension should carry it. MOD-008 finds tables that share most of their column names, which usually means one thing held once per source system. DAX-007 finds measures that share an expression and differ only by a hard-coded value, which means part of the organisation chart has been written into the measure list. Both are tier 3 candidates on their own; where the parallel tables are also joined to each other, the tier 1 relationship rules fire as well.
 
+Three rules sit at tier 1 although they concern the report or the workspace, because they change what a number means: REP-013 (hidden or locked filter with a hard-coded value), REP-014 (bookmark that restores filters) and MOD-009 (security roles bypassed by workspace role). GOV-009 to GOV-011 cover definitions and components outside the model, and PQ-004 covers files read from a drive or a share.
+
 ## Result types
 
 - `CANDIDATE`: needs contextual judgement. A bidirectional relationship, a many-to-many, an inactive relationship and a pie chart are all candidates: justified in some models, harmful in others.

@@ -60,7 +60,7 @@ def t_intake_ready():
     m = load(PK / 'manifest.json')
     assert m['status'] == 'READY', m['status']
     assert m['counts'].get('EXCLUDED_BY_POLICY') == 9, m['counts']
-    assert m['counts'].get('EXAMINED') == 28, m['counts']
+    assert m['counts'].get('EXAMINED') == 30, m['counts']
     assert 'BLOCKED' not in m['counts'] and 'UNEXAMINED' not in m['counts']
     excluded = {f['path'] for f in m['files'] if f['status'] == 'EXCLUDED_BY_POLICY'}
     for want in ('Finance.pbip', 'Finance.SemanticModel/definition.pbism', 'Finance.SemanticModel/.platform', 'Finance.SemanticModel/.pbi/cache.abf',
@@ -139,7 +139,7 @@ def t_zip():
     out = TMP / 'zip-pack'
     run(S / 'prepare_review_pack.py', z, out, '--no-gitleaks')
     m = load(out / 'manifest.json')
-    assert m['status'] == 'READY' and m['counts'].get('EXAMINED') == 28, m['counts']
+    assert m['status'] == 'READY' and m['counts'].get('EXAMINED') == 30, m['counts']
 
 
 @case('intake: unsupported and binary-under-text files make the pack INCOMPLETE, not READY')
@@ -679,6 +679,9 @@ def t_diff():
     assert res_ids == ['REP-008'], res_ids
     md = (out / 'diff.md').read_text(encoding='utf-8')
     assert 'probable rename: [Variance Pct] -> [Variance %]' in md and 'ambiguous table pairs: 0 -> 3' in md
+    classes = [b['class'] for b in dj['breaking']]
+    assert 'FILTER_PATH_CHANGED' in classes and 'DEFINITION_CHANGED' not in classes and 'REMOVED_IN_USE' not in classes, classes
+    assert '## Changes that alter numbers or break reports' in md and '**Filter path changed**' in md and 'changed in cross_filtering_behavior' in md
 
 
 @case('renderer: check report carries every skeleton section, rule results by tier, inventories and the diff')
@@ -1048,6 +1051,157 @@ def t_validator_intake_mismatch():
     # the zip pack has identical file hashes, so this passes; a genuinely different pack must fail
     r2 = run(S / 'validate_review_outputs.py', p, '--evidence-core', CORE, '--manifest', TMP / 'legacy-pack' / 'manifest.json')
     assert r.returncode == 0 and r2.returncode == 2 and 'different intake' in r2.stdout
+
+
+# --------------------------------------------------------------------------- silent risks
+def _results(checks_path):
+    by = {}
+    for r in load(checks_path)['results']:
+        by.setdefault(r['rule_id'], []).append(r)
+    return by
+
+
+@case('silent risks: hidden filter, stale bookmark, workspace roles, implicit and report-level measures, custom visuals; no filter value reaches the core')
+def t_silent_risks():
+    c = load(CORE)
+    by = _results(CHECKS)
+    rf2 = next(f for f in c['report_filters'] if f['name'] == 'rf2')
+    assert rf2['hidden'] is True and rf2['literal_count'] == 1 and rf2['literal_kinds'] == ['number'] and rf2['operators'] == ['In'], rf2
+    assert rf2['evidence'][0]['file'] == 'Finance.Report/definition/report.json' and rf2['evidence'][0]['locator'] == '$.filterConfig.filters[1]'
+    rf1 = next(f for f in c['report_filters'] if f['name'] == 'rf1')
+    assert rf1['literal_count'] == 0 and not rf1['hidden']
+    dumped = json.dumps(c['report_filters']) + json.dumps(c['report_bookmarks'])
+    assert '2024' not in dumped and 'EMEA' not in dumped, 'a filter value reached the core'
+    r13 = by['REP-013']
+    assert len(r13) == 1 and r13[0]['tier'] == 1 and r13[0]['result_type'] == 'OBSERVED' and 'DimDate[Year] is hidden in view mode and holds 1 hard-coded number value(s)' in r13[0]['message'], r13
+    bm = {b['name']: b for b in c['report_bookmarks']}
+    assert bm['bm1']['filters'] == [] and [f['resolution'] for f in bm['bm2']['filters']] == ['RESOLVED', 'UNRESOLVED'] and not bm['bm2']['suppress_data']
+    r14 = by['REP-014']
+    assert len(r14) == 2 and all('FY24 board view' in r['message'] for r in r14), r14
+    stale = next(r for r in r14 if r['result_type'] == 'OBSERVED')
+    live = next(r for r in r14 if r['result_type'] == 'CANDIDATE')
+    assert 'DimAccount[Region], which the model does not have' in stale['message'] and stale['severity'] == 'review'
+    assert 'reapplies 1 hard-coded filter value(s) on DimDate[Year]' in live['message']
+    m9 = by['MOD-009']
+    assert len(m9) == 1 and m9[0]['result_type'] == 'CANDIDATE' and 'Workspace access was not supplied' in m9[0]['message'] and m9[0]['tier'] == 1
+    cc = load(CORE_CAP)
+    assert {(a['role'], a['principal_type'], a['count']) for a in cc['workspace_access']} == {('Admin', 'group', 1), ('Member', 'user', 2), ('Contributor', 'user', 3),
+                                                                                                 ('Contributor', 'service_principal', 1), ('Viewer', 'group', 4)}
+    assert all(set(a) == {'id', 'model_id', 'role', 'principal_type', 'count', 'basis', 'evidence'} for a in cc['workspace_access'])
+    m9c = _results(TMP / 'checks-capture.json')['MOD-009']
+    assert len(m9c) == 1 and m9c[0]['result_type'] == 'OBSERVED' and '7 principal(s) hold Admin, Member or Contributor in the workspace (1 group, 1 service principal, 5 user)' in m9c[0]['message'], m9c
+    assert '4 hold Viewer' in m9c[0]['message']
+    g9 = by['GOV-009']
+    assert len(g9) == 1 and 'Sum of ' in g9[0]['message'] and 'with no measure behind it' in g9[0]['message'], g9
+    assert len(c['report_measures']) == 1 and by['GOV-010'][0]['message'] == '[Spend in thousands] is defined in the report Finance on FactGL, outside the model'
+    g11 = by['GOV-011']
+    assert len(g11) == 1 and 'custom visual Gantt1448688115699 is declared in Finance and used by 0 visual(s)' in g11[0]['message']
+    assert 'PQ-004' not in by
+
+
+@case('silent risks: a report-level measure resolves, a custom visual is counted, local files are flagged without their path, legacy filters are read')
+def t_silent_risks_variants():
+    d = TMP / 'silent'
+    if d.exists():
+        shutil.rmtree(d)
+    shutil.copytree(FX / 'pbip', d)
+    vis = d / 'Finance.Report' / 'definition' / 'pages' / 'overview' / 'visuals'
+    card = vis / 'cardTotal' / 'visual.json'
+    card.write_text(card.read_text(encoding='utf-8').replace('"Property":"Total Amount"}},"queryRef":"FactGL.Total Amount","nativeQueryRef":"Total Amount"',
+                                                             '"Property":"Spend in thousands"}},"queryRef":"FactGL.Spend in thousands","nativeQueryRef":"Spend in thousands"'), encoding='utf-8')
+    pie = vis / 'acctBar' / 'visual.json'
+    pie.write_text(pie.read_text(encoding='utf-8').replace('"visualType":"pieChart"', '"visualType":"Gantt1448688115699"'), encoding='utf-8')
+    line = vis / 'trendLine' / 'visual.json'
+    line.write_text(line.read_text(encoding='utf-8').replace('"visualType":"lineChart"', '"visualType":"deneb7E15AEF80B9E4D4F8E12924291ECE89A"'), encoding='utf-8')
+    ex = d / 'Finance.SemanticModel' / 'definition' / 'expressions.tmdl'
+    ex.write_text(ex.read_text(encoding='utf-8') + "\nexpression 'Budget File' =\n\t\tlet\n\t\t\tSource = Excel.Workbook(File.Contents(\"C:\\Users\\jsmith\\Budget.xlsx\"), null, true)\n\t\tin\n\t\t\tSource\n\tlineageTag: p-9\n"
+                  "\nexpression 'Rates Share' =\n\t\tlet\n\t\t\tSource = Folder.Files(\"\\\\fileserver\\finance\\rates\")\n\t\tin\n\t\t\tSource\n\tlineageTag: p-10\n", encoding='utf-8')
+    pk, core, checks = TMP / 'silent-pack', TMP / 'silent-core.json', TMP / 'silent-checks.json'
+    run(S / 'prepare_review_pack.py', d, pk, '--no-gitleaks')
+    assert load(pk / 'manifest.json')['status'] == 'READY'
+    run(S / 'build_evidence_core.py', pk, core)
+    run(S / 'run_structural_checks.py', core, ROOT / 'rules', checks)
+    c, by = load(core), _results(checks)
+    assert not c['diagnostics'], c['diagnostics']
+    b = next(x for x in c['report_bindings'] if x['visual'] == 'cardTotal')
+    assert b['resolution'] == 'REPORT_MEASURE' and b['resolved_object_id'] == c['report_measures'][0]['id']
+    assert not any('cardTotal' in r['message'] for r in by.get('REP-008', [])) and c['summary']['unresolved_bindings'] == 1
+    g11 = {r['message']: r for r in by['GOV-011']}
+    assert any('Gantt1448688115699 is declared in Finance and used by 1 visual(s)' in m and r['result_type'] == 'OBSERVED' for m, r in g11.items()), list(g11)
+    assert any('deneb7E15AEF80B9E4D4F8E12924291ECE89A is used by 1 visual(s) in Finance and is not a core visual type' in m and r['result_type'] == 'CANDIDATE' for m, r in g11.items()), list(g11)
+    pq = by['PQ-004']
+    assert len(pq) == 2 and not any('jsmith' in r['message'] or 'fileserver' in r['message'] for r in pq), pq
+    assert 'jsmith' not in json.dumps(c['sources']) and 'fileserver' not in json.dumps(c['sources']) and sum(1 for s in c['sources'] if '<drive-letter path ' in (s.get('first_argument') or '')) == 1
+    drive = next(r for r in pq if 'a drive-letter path' in r['message'])
+    share = next(r for r in pq if 'a network share' in r['message'])
+    assert drive['severity'] == 'review' and 'File.Contents' in drive['message'] and 'Budget File' in drive['message'] and share['severity'] == 'info' and 'Folder.Files' in share['message']
+    # legacy single-file report: filters are a JSON string
+    lg = TMP / 'legacy-filters'
+    if lg.exists():
+        shutil.rmtree(lg)
+    shutil.copytree(FX / 'legacy-report', lg)
+    rp = lg / 'definition' / 'report.json'
+    rj = json.loads(rp.read_text(encoding='utf-8'))
+    cond = {'Version': 2, 'From': [{'Name': 'f', 'Entity': 'FactGL', 'Type': 0}],
+            'Where': [{'Condition': {'Not': {'Expression': {'In': {'Expressions': [{'Column': {'Expression': {'SourceRef': {'Source': 'f'}}, 'Property': 'Entity'}}],
+                                                               'Values': [[{'Literal': {'Value': "'Test Co'"}}], [{'Literal': {'Value': "'Dormant Ltd'"}}]]}}}}}]}
+    rj['filters'] = json.dumps([{'name': 'lf1', 'type': 'Categorical', 'isLockedInViewMode': True, 'filter': cond,
+                                 'expression': {'Column': {'Expression': {'SourceRef': {'Entity': 'FactGL'}}, 'Property': 'Entity'}}}])
+    rp.write_text(json.dumps(rj), encoding='utf-8')
+    lpk, lcore, lchecks = TMP / 'legacy-filters-pack', TMP / 'legacy-filters-core.json', TMP / 'legacy-filters-checks.json'
+    run(S / 'prepare_review_pack.py', lg, lpk, '--no-gitleaks')
+    run(S / 'build_evidence_core.py', lpk, lcore)
+    run(S / 'run_structural_checks.py', lcore, ROOT / 'rules', lchecks)
+    lf = next(f for f in load(lcore)['report_filters'] if f['name'] == 'lf1')
+    assert lf['locked'] is True and lf['literal_count'] == 2 and lf['literal_kinds'] == ['text'] and lf['operators'] == ['Not', 'In'], lf
+    assert 'Test Co' not in json.dumps(load(lcore)['report_filters'])
+    l13 = _results(lchecks)['REP-013']
+    assert len(l13) == 1 and 'is locked in view mode and holds 2 hard-coded text value(s). The reader cannot change it' in l13[0]['message'], l13
+
+
+@case('diff: a definition changed under the same name leads; security, hidden filters and objects removed in use follow; unused removals stay quiet')
+def t_diff_breaking():
+    d = TMP / 'next'
+    if d.exists():
+        shutil.rmtree(d)
+    shutil.copytree(FX / 'pbip', d)
+    fg = d / 'Finance.SemanticModel' / 'definition' / 'tables' / 'FactGL.tmdl'
+    t = fg.read_text(encoding='utf-8')
+    assert "measure 'Total Amount' = SUM(FactGL[Amount])" in t
+    t = t.replace("measure 'Total Amount' = SUM(FactGL[Amount])", "measure 'Total Amount' = SUMX(FILTER(FactGL, FactGL[Amount] > 0), FactGL[Amount])")
+    start, end = t.index("\tmeasure 'Amount PY' ="), t.index("\tmeasure 'Total Amount Copy'")
+    t = t[:start] + t[end:]
+    cs, ce = t.index("\tmeasure 'Total Amount Copy'"), t.index('\n\n', t.index("\tmeasure 'Total Amount Copy'")) + 2
+    t = t[:cs] + t[ce:]
+    fg.write_text(t, encoding='utf-8')
+    (d / 'Finance.SemanticModel' / 'definition' / 'roles' / 'Account security.tmdl').unlink()
+    mt = d / 'Finance.SemanticModel' / 'definition' / 'model.tmdl'
+    mt.write_text(mt.read_text(encoding='utf-8').replace("ref role 'Account security'\n", ''), encoding='utf-8')
+    rj = d / 'Finance.Report' / 'definition' / 'report.json'
+    rj.write_text(rj.read_text(encoding='utf-8').replace('"Values":[[{"Literal":{"Value":"2024L"}}]]', '"Values":[[{"Literal":{"Value":"2024L"}}],[{"Literal":{"Value":"2025L"}}]]'), encoding='utf-8')
+    pk, ncore, out = TMP / 'next-pack', TMP / 'next-core.json', TMP / 'diff-next'
+    run(S / 'prepare_review_pack.py', d, pk, '--no-gitleaks')
+    run(S / 'build_evidence_core.py', pk, ncore)
+    r = run(S / 'diff_evidence_cores.py', CORE, ncore, out)
+    assert r.returncode == 0, r.stderr
+    dj = load(out / 'diff.json')
+    br = dj['breaking']
+    classes = [b['class'] for b in br]
+    assert classes == sorted(classes, key=['DEFINITION_CHANGED', 'SECURITY_CHANGED', 'HIDDEN_FILTER_CHANGED', 'REMOVED_IN_USE', 'FILTER_PATH_CHANGED', 'TYPE_CHANGED', 'RENAMED_IN_USE'].index), classes
+    first = br[0]
+    assert first['class'] == 'DEFINITION_CHANGED' and first['label'] == '[Total Amount]' and first['visuals'] >= 2 and first['dependent_measures'] >= 1, first
+    assert 'keeps its name and has a new definition' in first['detail'] and 'nothing broken to say so' in first['detail']
+    assert any(b['class'] == 'SECURITY_CHANGED' and 'Account security was removed' in b['detail'] for b in br)
+    assert any(b['class'] == 'HIDDEN_FILTER_CHANGED' and b['detail'] == 'The report filter rf2 changed in the number of hard-coded values' for b in br), br
+    gone = [b for b in br if b['class'] == 'REMOVED_IN_USE']
+    assert [b['label'] for b in gone] == ['[Amount PY]'] and gone[0]['visuals'] >= 1, gone
+    assert dj['removed_without_known_use'] == 1 and not any('Total Amount Copy' in b['label'] for b in br)
+    md = (out / 'diff.md').read_text(encoding='utf-8')
+    assert md.index('**Same name, different definition**') < md.index('**Security changed**') < md.index('**Removed while in use**')
+    assert '1 removed object(s) had no use in the supplied report(s) or measures' in md
+    same = TMP / 'diff-same'
+    run(S / 'diff_evidence_cores.py', CORE, CORE, same)
+    assert load(same / 'diff.json')['breaking'] == [] and 'None. No definition, security role, hidden filter' in (same / 'diff.md').read_text(encoding='utf-8')
 
 
 # --------------------------------------------------------------------------- main

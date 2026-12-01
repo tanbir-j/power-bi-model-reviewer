@@ -2,7 +2,7 @@
   "family": "PQ",
   "name": "Power Query and refresh",
   "tier": 2,
-  "ruleset_version": "2.0.0",
+  "ruleset_version": "2.1.0",
   "rules": [
     {
       "id": "PQ-001",
@@ -33,6 +33,15 @@
       "result_type": "OBSERVED",
       "authority": "Microsoft Learn: Query folding guidance",
       "interpretation": "Inventory only. Functions applied row by row usually break folding."
+    },
+    {
+      "id": "PQ-004",
+      "name": "File read from a local drive or network share",
+      "handler": "local_file_source",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: On-premises data gateway (personal mode) and file data sources (power-bi/connect-data/service-gateway-personal-mode)",
+      "interpretation": "A drive-letter path exists on one person's machine: scheduled refresh in the service fails without a gateway on that machine, and the source leaves with the person. A network share needs a gateway and a named owner. The path is at the cited locator and is not repeated here."
     }
   ]
 }

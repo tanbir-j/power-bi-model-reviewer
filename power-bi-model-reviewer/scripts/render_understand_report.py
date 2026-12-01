@@ -70,6 +70,19 @@ def section_executive(core, checks, hand, cov, lad, pp, bm, findings, focus=None
         order = sorted({r['rule_id'] for r in tier1}, key=lambda rid: (0 if any(x['severity'] == 'high' for x in tier1 if x['rule_id'] == rid) else 1, -by_rule[rid], rid))[:3]
         fix = [f"{rule_name[rid]} ({by_rule[rid]}, {rid})" for rid in order]
     md.append('**Fix first.** ' + ('; '.join(fix) + '. These are candidates for review until tested, not confirmed defects' if fix else 'No correctness candidate was raised') + '.\n')
+    # not shown to the reader
+    hid, bms, rls = by_rule.get('REP-013', 0), [r for r in results if r['rule_id'] == 'REP-014'], [r for r in results if r['rule_id'] == 'MOD-009']
+    unseen = []
+    if hid:
+        unseen.append(f"{hid} hidden or locked filter(s) hold a hard-coded value")
+    if bms:
+        stale = sum(1 for r in bms if r['result_type'] == 'OBSERVED')
+        unseen.append(f"{len({r['affected_object_ids'][0] for r in bms})} bookmark(s) restore saved filters" + (f", {stale} of them on a field the model no longer has" if stale else ''))
+    if rls:
+        unseen.append('workspace Admins, Members and Contributors are exempt from row-level security: ' +
+                      (rls[0]['message'].split(' hold ')[0] + ' hold those roles' if rls[0]['result_type'] == 'OBSERVED' else 'who holds those roles was not supplied'))
+    if unseen:
+        md.append('**Not shown to the reader.** ' + '; '.join(unseen)[0].upper() + '; '.join(unseen)[1:] + '. Each can be deliberate. None is visible on the page, so each needs an owner who can say it is meant.\n')
     # cannot yet say
     open_el = [e for e in (pp or {}).get('elements', []) if e['status'] in ('NOT_TESTED', 'INSUFFICIENT_EVIDENCE')]
     cap = any(a['adapter'] == 'capture-pack' for a in core.get('adapters', []))
@@ -165,7 +178,7 @@ def section_handover(core, hand, nm):
         md.append(f"| {l['name']} | {l['rung']} | {', '.join(l['tests']) or '-'} | {', '.join(l['control_totals_passed']) or '-'} |")
     md.append('\n### Dead objects\n')
     dead = hand.get('dead_objects', [])
-    md.append((f"{len(dead)} object(s) unused in the supplied evidence. " if dead else 'None found. ') + hand.get('caveat', '') + ' Confirm against the workspace lineage view before retiring anything.\n')
+    md.append((f"{len(dead)} object(s) unused in the supplied evidence. " if dead else 'None found. ') + hand.get('caveat', '') + ' Confirm against the workspace lineage view before retiring anything. Retire in two steps: hide the object, leave it for a full reporting cycle, then remove it.\n')
     if dead:
         md.append('| Kind | Object | Hidden | Reason |\n|---|---|---|---|')
         md += [f"| {d['kind']} | {d['name']} | {'yes' if d['hidden'] else 'no'} | {d['reason']} |" for d in dead]

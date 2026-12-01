@@ -48,6 +48,10 @@ Six client requirements extracted from a notional information strategy document,
 - Families: a copy of the PBIP fixture with FactGL cloned as FactGL_B and three budget measures that differ only by an account name. MOD-008 and DAX-007 must each fire once, and the check report must then ask for a performance baseline.
 - Change of ownership: the example requirements with a private equity context and four added requirements for the sponsor and the lender. Adjusted EBITDA and leverage must read as needing sourcing (cost postings, payroll, debt facility) although their dimensions exist; cost postings must rank first because it unlocks two requirements; with `required_data` removed, EBITDA must read as buildable, which is the trap the field closes.
 
+## Silent risks
+
+The PBIP fixture carries a second report filter (`rf2`, hidden, one hard-coded year), a bookmark (`bm2`, "FY24 board view") that restores that year and filters on `DimAccount[Region]`, which the model does not have, one report-level measure in `reportExtensions.json`, and one declared custom visual that no visual uses. Expected: REP-013 once; REP-014 twice (one observed stale, one candidate); MOD-009 once, as a question without the capture pack and as an observed count of 7 with it; GOV-009, GOV-010 and GOV-011 once each; PQ-004 not at all. Neither `2024` nor `EMEA` appears anywhere in the core's filter or bookmark records. Variants built by the suite cover a binding to the report-level measure, custom visuals in use, files on a drive and a share, and a locked filter in a legacy report.
+
 ## Visual focus
 
 Against the PBIP fixture, with the example requirements: two sketches, the trend line first (cut axis, background, border, explicit red, no title) and the pie second. The table, the card and the slicer are not sketched, and the hidden tooltip page is left out. Proposed titles are "Amount YTD and Amount PY by Month" and "Total Amount by Account Name". Management Overview serves R-001, R-002 and R-004. The limit of three holds whatever `--limit` is given, and a model with no report returns `NO_REPORT`.
@@ -58,4 +62,4 @@ The diff case derives a plausible earlier version of the PBIP fixture: single-di
 
 ## Running
 
-`python3 tests/run_regression.py` runs intake cases (policy exclusions, four secret shapes, symlink, zip, incomplete, empty, missing), the core assertions above, capture merge, test generation, maps including an unresolved-relationship case, rules with expected counts, the .bim and legacy fixtures, and validator positive and negative cases. 47 cases; all must pass before the scripts are used on a client file.
+`python3 tests/run_regression.py` runs intake cases (policy exclusions, four secret shapes, symlink, zip, incomplete, empty, missing), the core assertions above, capture merge, test generation, maps including an unresolved-relationship case, rules with expected counts, the .bim and legacy fixtures, and validator positive and negative cases. 50 cases; all must pass before the scripts are used on a client file.

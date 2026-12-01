@@ -19,6 +19,12 @@ The tests query is generated from the evidence core by `scripts/generate_capture
 
 Older Desktop builds without `INFO.VIEW.*` can supply the same information from DAX Studio (`SELECT * FROM $SYSTEM.TMSCHEMA_TABLES`, `TMSCHEMA_COLUMNS`, `TMSCHEMA_MEASURES`, `TMSCHEMA_RELATIONSHIPS`) saved under the same file names; the adapter normalises column headers and maps numeric cardinality and direction codes.
 
+## Workspace access (optional)
+
+Row-level security does not apply to workspace Admins, Members or Contributors, and workspace roles are not in any project file. `workspace_access.csv` closes that gap with three columns: `role`, `principal_type` (user, group, service_principal) and `count`. A template is in `scripts/capture-pack/`. The client fills it from the workspace's Manage access pane.
+
+Counts only. If the client exports a list with one row per principal instead, the adapter counts the rows and discards every other column, so no name or address reaches the evidence core.
+
 ## What it is preferred for, and what it does not replace
 
 The capture pack is preferred for authoritative semantic-model metadata, cardinality, storage and executable tests. It needs nothing but Power BI Desktop, holds no credentials, works whatever format the model is kept in (PBIX, PBIP, deployed only), gives statistics the files cannot (row counts, cardinality, dictionary sizes), and turns `NOT_RUN` into `PASS` or `FAIL`. The client keeps control of what leaves their environment: every query returns metadata or aggregate counts, and they can read each one before running it.

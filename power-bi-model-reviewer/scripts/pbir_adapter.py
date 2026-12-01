@@ -134,17 +134,102 @@ def formatting_summary(visual: dict, container: dict):
     }
 
 
-def _filters(cfg: dict, level: str, owner: str):
+def _literal_kinds(node, out):
+    """Kinds of the literal values inside a filter condition. The values themselves are never kept: a
+    filter value can be client data (a customer, a cost centre), and the finding does not need it."""
+    if isinstance(node, dict):
+        ln = node.get('Literal')
+        if isinstance(ln, dict) and 'Value' in ln:
+            s = str(ln.get('Value'))
+            if s == 'null':
+                out.append('null')
+            elif s in ('true', 'false'):
+                out.append('boolean')
+            elif s.startswith("datetime'"):
+                out.append('date')
+            elif len(s) >= 2 and s[0] == "'" and s[-1] == "'":
+                out.append('text')
+            elif re.fullmatch(r'-?\d+(?:\.\d+)?[DdLlMm]?', s):
+                out.append('number')
+            else:
+                out.append('other')
+        for v in node.values():
+            _literal_kinds(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            _literal_kinds(v, out)
+    return out
+
+
+def _operators(cond, out):
+    if isinstance(cond, dict):
+        for k, v in cond.items():
+            if k in ('Not', 'And', 'Or'):
+                if k == 'Not':
+                    out.append('Not')
+                for inner in (v.values() if isinstance(v, dict) else []):
+                    _operators(inner, out)
+            else:
+                out.append(k)
+    return out
+
+
+def filter_shape(flt):
+    """What a filter condition does, without its values: how many hard-coded values, of what kind, under which operators."""
+    if not isinstance(flt, dict):
+        return {'literal_count': 0, 'literal_kinds': [], 'operators': []}
+    ops = []
+    for w in flt.get('Where') or []:
+        _operators((w or {}).get('Condition') or {}, ops)
+    kinds = _literal_kinds(flt, [])
+    return {'literal_count': sum(1 for k in kinds if k != 'null'), 'literal_kinds': sorted(set(kinds)), 'operators': ops}
+
+
+def _filters(cfg: dict, level: str, owner: str, file=None):
     out = []
     for i, f in enumerate(((cfg or {}).get('filters') or [])):
         out.append({'name': f.get('name'), 'level': level, 'owner': owner, 'type': f.get('type'),
-                    'field': field_ref(f.get('field') or {}), 'locked': f.get('isLockedInViewMode'), 'hidden': f.get('isHiddenInViewMode')})
+                    'field': field_ref(f.get('field') or {}), 'locked': f.get('isLockedInViewMode'), 'hidden': f.get('isHiddenInViewMode'),
+                    **filter_shape(f.get('filter')), 'how_created': f.get('howCreated'), '_file': file, '_locator': f'$.filterConfig.filters[{i}]'})
+    return out
+
+
+def _legacy_filters(raw, level: str, owner: str, file=None, locator='$'):
+    """Filters in a legacy report.json are a JSON string holding a list."""
+    try:
+        items = json.loads(raw) if isinstance(raw, str) else (raw or [])
+    except Exception:
+        return []
+    out = []
+    for i, f in enumerate(items if isinstance(items, list) else []):
+        if not isinstance(f, dict):
+            continue
+        out.append({'name': f.get('name'), 'level': level, 'owner': owner, 'type': f.get('type'),
+                    'field': field_ref(f.get('expression') or {}), 'locked': f.get('isLockedInViewMode'), 'hidden': f.get('isHiddenInViewMode'),
+                    **filter_shape(f.get('filter')), 'how_created': f.get('howCreated'), '_file': file, '_locator': f'{locator}.filters[{i}]'})
+    return out
+
+
+def _bookmark_filters(es: dict):
+    """The filter state a bookmark restores, at report, page and visual scope."""
+    out = []
+
+    def take(container, scope, owner):
+        for f in ((((container or {}).get('filters')) or {}).get('byExpr')) or []:
+            if isinstance(f, dict):
+                out.append({'scope': scope, 'owner': owner, 'field': field_ref(f.get('expression') or f.get('field') or {}), **filter_shape(f.get('filter'))})
+
+    take(es, 'report', None)
+    for sec, sv in ((es or {}).get('sections') or {}).items():
+        take(sv, 'page', sec)
+        for vc, vv in (((sv or {}).get('visualContainers')) or {}).items():
+            take(vv, 'visual', vc)
     return out
 
 
 def parse_pbir(files: dict[str, str]):
     """files: relative path (posix) -> text, for one report folder. Returns dict of record lists."""
-    out = {'report': {}, 'pages': [], 'visuals': [], 'bindings': [], 'filters': [], 'bookmarks': [], 'theme': None,
+    out = {'report': {}, 'pages': [], 'visuals': [], 'bindings': [], 'filters': [], 'bookmarks': [], 'report_measures': [], 'theme': None,
            'adapters': [], 'diagnostics': []}
     # ---- report.json (v2 or legacy) ----
     report_path = next((p for p in files if p.endswith('definition/report.json') or p == 'report.json'), None)
@@ -158,10 +243,13 @@ def parse_pbir(files: dict[str, str]):
     if isinstance(report, dict):
         tc = report.get('themeCollection') or {}
         theme_name = ((tc.get('customTheme') or {}).get('name')) or None
+        declared = [v for v in (report.get('publicCustomVisuals') or []) if isinstance(v, str)]
+        declared += [rp.get('name') for rp in (report.get('resourcePackages') or []) if isinstance(rp, dict) and rp.get('type') == 'CustomVisual' and rp.get('name')]
         out['report'] = {'base_theme': (tc.get('baseTheme') or {}).get('name'), 'custom_theme': theme_name,
-                         'settings': report.get('settings'), 'evidence': [{'file': report_path, 'locator': '$'}]}
-        out['filters'] += _filters(report.get('filterConfig'), 'report', report_path)
+                         'settings': report.get('settings'), 'custom_visuals_declared': sorted(set(declared)), 'evidence': [{'file': report_path, 'locator': '$'}]}
+        out['filters'] += _filters(report.get('filterConfig'), 'report', report_path, report_path)
         if 'sections' in report:
+            out['filters'] += _legacy_filters(report.get('filters'), 'report', report_path, report_path)
             _parse_legacy(report, report_path, out)
             out['adapters'].append({'file': report_path, 'adapter': 'pbir-legacy-report-json', 'coverage_status': 'PARTIAL',
                                     'warning': 'legacy single-file report; visual config parsed from stringified JSON'})
@@ -200,7 +288,7 @@ def parse_pbir(files: dict[str, str]):
                'order': order.index(name) if name in order else None, 'is_active': pages_meta.get('activePageName') == name,
                'visual_count': 0, 'evidence': [{'file': pp, 'locator': '$'}]}
         out['pages'].append(rec)
-        out['filters'] += _filters(pg.get('filterConfig'), 'page', name)
+        out['filters'] += _filters(pg.get('filterConfig'), 'page', name, pp)
         out['adapters'].append({'file': pp, 'adapter': 'pbir-page', 'coverage_status': 'FULL_BY_ADAPTER'})
     page_names = {p['name'] for p in out['pages']}
     visual_paths = sorted(p for p in files if re.search(r'definition/pages/[^/]+/visuals/[^/]+/visual\.json$', p))
@@ -227,8 +315,22 @@ def parse_pbir(files: dict[str, str]):
         except Exception:
             continue
         es = bj.get('explorationState') or {}
+        opts = bj.get('options') or {}
         out['bookmarks'].append({'name': bj.get('name'), 'display_name': bj.get('displayName'), 'target_page': es.get('activeSection'),
-                                 'evidence': [{'file': bp, 'locator': '$'}]})
+                                 'suppress_data': bool(opts.get('suppressData')), 'target_visual_count': len(opts.get('targetVisualNames') or []),
+                                 'filters': _bookmark_filters(es), 'evidence': [{'file': bp, 'locator': '$'}]})
+    # ---- report-level measures (defined in the report, outside the model) ----
+    for xp in sorted(p for p in files if p.endswith('definition/reportExtensions.json')):
+        try:
+            xj = json.loads(files[xp])
+        except Exception as e:
+            out['diagnostics'].append({'file': xp, 'issue': f'reportExtensions.json unreadable: {e}'})
+            continue
+        for ei, ent in enumerate((xj.get('entities') or []) if isinstance(xj, dict) else []):
+            for mi, m in enumerate((ent or {}).get('measures') or []):
+                out['report_measures'].append({'entity': ent.get('name'), 'name': m.get('name'), 'expression': m.get('expression'), 'data_type': m.get('dataType'),
+                                               'format_string': m.get('formatString'), 'evidence': [{'file': xp, 'locator': f'$.entities[{ei}].measures[{mi}]'}]})
+        out['adapters'].append({'file': xp, 'adapter': 'pbir-report-extensions', 'coverage_status': 'FULL_BY_ADAPTER'})
     return out
 
 
@@ -256,7 +358,7 @@ def _add_visual(out, vj: dict, page_name: str, path: str, position=None, legacy=
         for b in legacy['bindings']:
             b.update({'visual': name, 'page': page_name, 'evidence': [{'file': path, 'locator': legacy.get('locator', '$')}]})
             out['bindings'].append(b)
-    out['filters'] += _filters(vj.get('filterConfig'), 'visual', name)
+    out['filters'] += _filters(vj.get('filterConfig'), 'visual', name, path)
 
 
 def _parse_legacy(report: dict, path: str, out: dict):
@@ -266,6 +368,7 @@ def _parse_legacy(report: dict, path: str, out: dict):
                              'width': sec.get('width'), 'height': sec.get('height'), 'hidden': False, 'page_type': 'Standard',
                              'order': si, 'is_active': False, 'visual_count': len(sec.get('visualContainers') or []),
                              'evidence': [{'file': path, 'locator': f'$.sections[{si}]'}]})
+        out['filters'] += _legacy_filters(sec.get('filters'), 'page', name, path, f'$.sections[{si}]')
         for vi, vc in enumerate(sec.get('visualContainers') or []):
             cfg = vc.get('config')
             try:
@@ -290,6 +393,7 @@ def _parse_legacy(report: dict, path: str, out: dict):
                       'visualContainerObjects': sv.get('vcObjects') or {}, 'bindings': bindings, 'locator': f'$.sections[{si}].visualContainers[{vi}]'}
             pos = {k: vc.get(k) for k in ('x', 'y', 'z', 'width', 'height', 'tabOrder')}
             _add_visual(out, {'name': legacy['name'], 'visualContainerObjects': legacy['visualContainerObjects']}, name, path, position=pos, legacy=legacy)
+            out['filters'] += _legacy_filters(vc.get('filters'), 'visual', legacy['name'], path, legacy['locator'])
 
 
 if __name__ == '__main__':
