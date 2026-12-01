@@ -78,4 +78,4 @@ Do not commit client Power BI extracts, screenshots, data, credentials or genera
 
 ## Status
 
-Version 0.6.0. The pipeline passes its regression suite on synthetic fixtures and has not yet been run on a client model; expect the first real runs to surface TMDL constructs and report patterns the fixtures do not cover.
+Version 0.6.0. The pipeline passes its regression suite on synthetic fixtures; expect the first real runs to surface TMDL constructs and report patterns the fixtures do not cover.
