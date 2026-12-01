@@ -80,7 +80,8 @@ def section_executive(core, checks, hand, cov, lad, pp, bm, findings, focus=None
         unseen.append(f"{len({r['affected_object_ids'][0] for r in bms})} bookmark(s) restore saved filters" + (f", {stale} of them on a field the model no longer has" if stale else ''))
     if rls:
         unseen.append('workspace Admins, Members and Contributors are exempt from row-level security: ' +
-                      (rls[0]['message'].split(' hold ')[0] + ' hold those roles' if rls[0]['result_type'] == 'OBSERVED' else 'who holds those roles was not supplied'))
+                      (f"{rls[0].get('assignments')} role assignment(s) at those levels were supplied" + (f", {rls[0]['group_assignments']} of them to groups of unknown size" if rls[0].get('group_assignments') else '')
+                       if rls[0]['result_type'] == 'OBSERVED' else 'who holds those roles was not supplied'))
     if unseen:
         md.append('**Not shown to the reader.** ' + '; '.join(unseen)[0].upper() + '; '.join(unseen)[1:] + '. Each can be deliberate. None is visible on the page, so each needs an owner who can say it is meant.\n')
     # cannot yet say

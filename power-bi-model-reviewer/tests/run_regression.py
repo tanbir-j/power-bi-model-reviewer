@@ -681,7 +681,7 @@ def t_diff():
     assert 'probable rename: [Variance Pct] -> [Variance %]' in md and 'ambiguous table pairs: 0 -> 3' in md
     classes = [b['class'] for b in dj['breaking']]
     assert 'FILTER_PATH_CHANGED' in classes and 'DEFINITION_CHANGED' not in classes and 'REMOVED_IN_USE' not in classes, classes
-    assert '## Changes that alter numbers or break reports' in md and '**Filter path changed**' in md and 'changed in cross_filtering_behavior' in md
+    assert '## Changes that can alter numbers or break reports' in md and '**Filter path changed**' in md and 'changed in cross_filtering_behavior' in md
 
 
 @case('renderer: check report carries every skeleton section, rule results by tier, inventories and the diff')
@@ -1071,7 +1071,8 @@ def t_silent_risks():
     rf1 = next(f for f in c['report_filters'] if f['name'] == 'rf1')
     assert rf1['literal_count'] == 0 and not rf1['hidden']
     dumped = json.dumps(c['report_filters']) + json.dumps(c['report_bookmarks'])
-    assert '2024' not in dumped and 'EMEA' not in dumped, 'a filter value reached the core'
+    assert '2024' not in dumped and 'EMEA' not in dumped and 'EMEA' not in json.dumps(c), 'a filter value reached the core'
+    assert rf2['fingerprint'] and len(rf2['fingerprint']) == 10 and rf1['fingerprint'] is None
     r13 = by['REP-013']
     assert len(r13) == 1 and r13[0]['tier'] == 1 and r13[0]['result_type'] == 'OBSERVED' and 'DimDate[Year] is hidden in view mode and holds 1 hard-coded number value(s)' in r13[0]['message'], r13
     bm = {b['name']: b for b in c['report_bookmarks']}
@@ -1089,8 +1090,9 @@ def t_silent_risks():
                                                                                                  ('Contributor', 'service_principal', 1), ('Viewer', 'group', 4)}
     assert all(set(a) == {'id', 'model_id', 'role', 'principal_type', 'count', 'basis', 'evidence'} for a in cc['workspace_access'])
     m9c = _results(TMP / 'checks-capture.json')['MOD-009']
-    assert len(m9c) == 1 and m9c[0]['result_type'] == 'OBSERVED' and '7 principal(s) hold Admin, Member or Contributor in the workspace (1 group, 1 service principal, 5 user)' in m9c[0]['message'], m9c
-    assert '4 hold Viewer' in m9c[0]['message']
+    assert len(m9c) == 1 and m9c[0]['result_type'] == 'OBSERVED' and '7 workspace role assignment(s) at Admin, Member or Contributor (1 to groups, 1 to service principals, 5 to users)' in m9c[0]['message'], m9c
+    assert '4 assignment(s) at Viewer' in m9c[0]['message'] and 'how many people are exempt is not known' in m9c[0]['message'] and 'principal(s) hold' not in m9c[0]['message']
+    assert 'confirm they are for the workspace that hosts this semantic model' in m9c[0]['message'] and m9c[0]['assignments'] == 7 and m9c[0]['group_assignments'] == 1
     g9 = by['GOV-009']
     assert len(g9) == 1 and 'Sum of ' in g9[0]['message'] and 'with no measure behind it' in g9[0]['message'], g9
     assert len(c['report_measures']) == 1 and by['GOV-010'][0]['message'] == '[Spend in thousands] is defined in the report Finance on FactGL, outside the model'
@@ -1189,12 +1191,19 @@ def t_diff_breaking():
     classes = [b['class'] for b in br]
     assert classes == sorted(classes, key=['DEFINITION_CHANGED', 'SECURITY_CHANGED', 'HIDDEN_FILTER_CHANGED', 'REMOVED_IN_USE', 'FILTER_PATH_CHANGED', 'TYPE_CHANGED', 'RENAMED_IN_USE'].index), classes
     first = br[0]
-    assert first['class'] == 'DEFINITION_CHANGED' and first['label'] == '[Total Amount]' and first['visuals'] >= 2 and first['dependent_measures'] >= 1, first
-    assert 'keeps its name and has a new definition' in first['detail'] and 'nothing broken to say so' in first['detail']
+    assert first['class'] == 'DEFINITION_CHANGED' and first['label'] == '[Total Amount]' and first['visuals_direct'] >= 2 and first['numerical_equivalence'] == 'NOT_ESTABLISHED', first
+    # indirect reach: [Variance %] is built on [Total Amount] through other measures, and the report-level measure names it
+    assert '[Amount YTD]' in first['dependent_measures'] and '[Variance %]' in first['dependent_measures'] and '[Spend in thousands] (report-level)' in first['dependent_measures'], first['dependent_measures']
+    assert first['visuals_indirect'] >= 1 and 'which feed' in first['detail']
+    assert 'Whether its result changed has not been established' in first['detail'] and 'different number' not in json.dumps(dj) and first['equivalence_tests'][0] == 'T-EQV-01-01'
+    eq = (out / 'equivalence-tests.dax').read_text(encoding='utf-8')
+    assert "MEASURE 'FactGL'[__previous Total Amount] =" in eq and 'SUM(FactGL[Amount])' in eq and 'NOT ([Total Amount] == [__previous Total Amount])' in eq and 'T-EQV-01-02' in eq
+    assert eq.count('EVALUATE') == 1 and 'UNION(' in eq and 'COUNTROWS(FILTER(VALUES(' in eq and dj['equivalence_tests'][0]['context'] == 'at the grand total'
+    assert 'Not followed: calculation items' in dj['usage_coverage']
     assert any(b['class'] == 'SECURITY_CHANGED' and 'Account security was removed' in b['detail'] for b in br)
     assert any(b['class'] == 'HIDDEN_FILTER_CHANGED' and b['detail'] == 'The report filter rf2 changed in the number of hard-coded values' for b in br), br
     gone = [b for b in br if b['class'] == 'REMOVED_IN_USE']
-    assert [b['label'] for b in gone] == ['[Amount PY]'] and gone[0]['visuals'] >= 1, gone
+    assert [b['label'] for b in gone] == ['[Amount PY]'] and gone[0]['visuals_direct'] >= 1, gone
     assert dj['removed_without_known_use'] == 1 and not any('Total Amount Copy' in b['label'] for b in br)
     md = (out / 'diff.md').read_text(encoding='utf-8')
     assert md.index('**Same name, different definition**') < md.index('**Security changed**') < md.index('**Removed while in use**')
@@ -1202,6 +1211,158 @@ def t_diff_breaking():
     same = TMP / 'diff-same'
     run(S / 'diff_evidence_cores.py', CORE, CORE, same)
     assert load(same / 'diff.json')['breaking'] == [] and 'None. No definition, security role, hidden filter' in (same / 'diff.md').read_text(encoding='utf-8')
+    assert not (same / 'equivalence-tests.dax').exists()
+
+
+def _variant(name, edit):
+    """A copy of the PBIP fixture with one edit, built to a core. Returns the core path."""
+    d = TMP / name
+    if d.exists():
+        shutil.rmtree(d)
+    shutil.copytree(FX / 'pbip', d)
+    edit(d)
+    pk, core = TMP / f'{name}-pack', TMP / f'{name}-core.json'
+    run(S / 'prepare_review_pack.py', d, pk, '--no-gitleaks')
+    assert load(pk / 'manifest.json')['status'] == 'READY'
+    run(S / 'build_evidence_core.py', pk, core)
+    return core
+
+
+def _edit_file(rel, old, new):
+    def edit(d):
+        p = d / rel
+        t = p.read_text(encoding='utf-8')
+        assert old in t, f'{old[:50]} not in {rel}'
+        p.write_text(t.replace(old, new), encoding='utf-8')
+    return edit
+
+
+@case('diff: a hidden filter that changes value, field or disappears is reported, and neither value is disclosed')
+def t_diff_hidden_filter():
+    rj = 'Finance.Report/definition/report.json'
+    value = _variant('hf-value', _edit_file(rj, '"Values":[[{"Literal":{"Value":"2024L"}}]]', '"Values":[[{"Literal":{"Value":"2031L"}}]]'))
+    out = TMP / 'diff-hf-value'
+    run(S / 'diff_evidence_cores.py', CORE, value, out)
+    dj = load(out / 'diff.json')
+    assert [b['detail'] for b in dj['breaking']] == ['The report filter rf2 changed in its hard-coded value(s), which are not shown here'], dj['breaking']
+    both = (out / 'diff.json').read_text(encoding='utf-8') + (out / 'diff.md').read_text(encoding='utf-8')
+    assert '2024' not in both.replace(load(out / 'diff.json')['identity']['current']['created_at_utc'], '') .replace(dj['identity']['previous']['created_at_utc'], '') and '2031' not in both
+    a, b = load(CORE), load(value)
+    fa = next(f for f in a['report_filters'] if f['name'] == 'rf2')
+    fb = next(f for f in b['report_filters'] if f['name'] == 'rf2')
+    assert fa['fingerprint'] != fb['fingerprint'] and (fa['literal_count'], fa['literal_kinds'], fa['operators']) == (fb['literal_count'], fb['literal_kinds'], fb['operators'])
+    # the alias used inside the condition is not part of its meaning
+    alias = _variant('hf-alias', _edit_file(rj, '{"Name":"d","Entity":"DimDate","Type":0}],"Where":[{"Condition":{"In":{"Expressions":[{"Column":{"Expression":{"SourceRef":{"Source":"d"}}',
+                                            '{"Name":"x","Entity":"DimDate","Type":0}],"Where":[{"Condition":{"In":{"Expressions":[{"Column":{"Expression":{"SourceRef":{"Source":"x"}}'))
+    run(S / 'diff_evidence_cores.py', CORE, alias, TMP / 'diff-hf-alias')
+    assert load(TMP / 'diff-hf-alias' / 'diff.json')['breaking'] == []
+
+    def drop(d):
+        p = d / rj
+        t = p.read_text(encoding='utf-8')
+        s, e = t.index(',\n   {"name":"rf2"'), t.index('}]},\n "publicCustomVisuals"')
+        p.write_text(t[:s] + t[e:], encoding='utf-8')
+    gone = _variant('hf-gone', drop)
+    run(S / 'diff_evidence_cores.py', CORE, gone, TMP / 'diff-hf-gone')
+    det = [b['detail'] for b in load(TMP / 'diff-hf-gone' / 'diff.json')['breaking']]
+    assert det == ['A hidden or locked report filter rf2 with a hard-coded value was removed. The population the report shows may have widened'], det
+    field = _variant('hf-field', _edit_file(rj, '{"name":"rf2","field":{"Column":{"Expression":{"SourceRef":{"Entity":"DimDate"}},"Property":"Year"}}',
+                                            '{"name":"rf2","field":{"Column":{"Expression":{"SourceRef":{"Entity":"DimDate"}},"Property":"MonthNumber"}}'))
+    run(S / 'diff_evidence_cores.py', CORE, field, TMP / 'diff-hf-field')
+    det = [b['detail'] for b in load(TMP / 'diff-hf-field' / 'diff.json')['breaking']]
+    assert len(det) == 1 and 'the field it filters' in det[0], det
+    # a visible filter with no hard-coded value is not this class of change
+    vis = _variant('hf-visible', _edit_file('Finance.Report/definition/pages/overview/page.json', '"Property":"Cost Centre"', '"Property":"Name"'))
+    run(S / 'diff_evidence_cores.py', CORE, vis, TMP / 'diff-hf-visible')
+    assert not any(b['class'] == 'HIDDEN_FILTER_CHANGED' for b in load(TMP / 'diff-hf-visible' / 'diff.json')['breaking'])
+
+
+@case('diff: a refactored measure is a changed definition with equivalence unproven, never a changed number; one test still evaluates')
+def t_diff_refactor():
+    ref = _variant('refactor', _edit_file('Finance.SemanticModel/definition/tables/FactGL.tmdl', "measure 'Total Amount Copy' = SUM(FactGL[Amount])",
+                                          "measure 'Total Amount Copy' = SUMX(FactGL, FactGL[Amount])"))
+    out = TMP / 'diff-refactor'
+    run(S / 'diff_evidence_cores.py', CORE, ref, out)
+    dj = load(out / 'diff.json')
+    assert len(dj['breaking']) == 1 and dj['breaking'][0]['class'] == 'DEFINITION_CHANGED' and dj['breaking'][0]['numerical_equivalence'] == 'NOT_ESTABLISHED'
+    assert dj['breaking'][0]['detail'].startswith('Measure [Total Amount Copy] keeps its name and has a new definition. Whether its result changed has not been established. Run T-EQV-01-01 in equivalence-tests.dax')
+    assert 'It feeds nothing in the supplied report(s)' in dj['breaking'][0]['detail']
+    eq = (out / 'equivalence-tests.dax').read_text(encoding='utf-8')
+    assert 'UNION(' not in eq and eq.count('ROW(') == 1 and 'It does not prove equivalence everywhere' in eq
+    md = (out / 'diff.md').read_text(encoding='utf-8')
+    assert 'A changed expression is not proof of a changed number' in md and 'different number' not in md and 'now show' not in md
+
+
+@case('privacy: file paths, filter values and principal names stay out of every generated output; a changed path is seen and not printed')
+def t_privacy_chain():
+    def edit(d):
+        ex = d / 'Finance.SemanticModel' / 'definition' / 'expressions.tmdl'
+        ex.write_text(ex.read_text(encoding='utf-8') + "\nexpression 'Budget File' =\n\t\tlet\n\t\t\tSource = Excel.Workbook(File.Contents(\"C:\\Users\\jsmith\\Budget.xlsx\"), null, true)\n\t\tin\n\t\t\tSource\n\tlineageTag: p-9\n", encoding='utf-8')
+    one = _variant('priv-one', edit)
+    two = _variant('priv-two', lambda d: (edit(d), _edit_file('Finance.SemanticModel/definition/expressions.tmdl', 'jsmith', 'adavies')(d)))
+    cap = TMP / 'priv-capture'
+    if cap.exists():
+        shutil.rmtree(cap)
+    shutil.copytree(FX / 'capture', cap)
+    (cap / 'workspace_access.csv').write_text('role,principal_type,display_name,email\nAdmin,user,Priya Raman,priya.raman@example.com\nViewer,user,Tom Okafor,tom.okafor@example.com\n', encoding='utf-8')
+    core = TMP / 'priv-core.json'
+    run(S / 'build_evidence_core.py', TMP / 'priv-one-pack', core, '--capture', cap)
+    c = load(core)
+    assert c['workspace_access'] == [] and any('workspace access was not read' in d['issue'] for d in c['diagnostics']), c['diagnostics']
+    o = TMP / 'priv-out'
+    o.mkdir(exist_ok=True)
+    run(S / 'run_structural_checks.py', core, ROOT / 'rules', o / 'checks.json')
+    run(S / 'generate_maps.py', core, o / 'maps')
+    run(S / 'derive_handover.py', core, o / 'handover')
+    run(S / 'match_coverage.py', core, ROOT / 'templates' / 'requirements.example.json', o / 'coverage')
+    run(S / 'place_ladders.py', core, o / 'checks.json', o / 'handover', o / 'ladders', '--coverage', o / 'coverage', '--maps', o / 'maps')
+    run(S / 'build_passport.py', core, o / 'checks.json', o / 'handover', o / 'passport', '--coverage', o / 'coverage', '--ladders', o / 'ladders')
+    run(S / 'build_visual_focus.py', core, o / 'checks.json', o / 'focus', '--coverage', o / 'coverage')
+    run(S / 'diff_evidence_cores.py', one, two, o / 'diff')
+    run(S / 'generate_capture_tests.py', core, o / 'tests.dax')
+    run(S / 'render_check_report.py', core, o / 'checks.json', o / 'check.md', '--handover', o / 'handover', '--maps', o / 'maps', '--diff', o / 'diff', '--focus', o / 'focus')
+    run(S / 'render_understand_report.py', core, o / 'checks.json', o / 'understand.md', '--handover', o / 'handover', '--maps', o / 'maps', '--coverage', o / 'coverage',
+        '--ladders', o / 'ladders', '--passport', o / 'passport', '--diff', o / 'diff', '--focus', o / 'focus')
+    banned = ('jsmith', 'adavies', 'Budget.xlsx', '2024L', 'EMEA', 'Priya', 'Okafor', 'example.com')
+    files = [p for p in o.rglob('*') if p.is_file()]
+    assert len(files) > 15, len(files)
+    for p in files:
+        text = p.read_text(encoding='utf-8', errors='replace')
+        for word in banned:
+            assert word not in text, f'{word} found in {p.relative_to(o)}'
+    # the core keeps Power Query text as supplied and nothing else of these
+    held = {w for w in banned if w in json.dumps(c)}
+    assert held == {'jsmith', 'Budget.xlsx'}, held
+    assert all('jsmith' not in json.dumps(c[k]) for k in c if k != 'queries'), [k for k in c if k != 'queries' and 'jsmith' in json.dumps(c[k])]
+    dj = load(o / 'diff' / 'diff.json')
+    q = [ch for ch in dj['sections']['queries']['changed'] if 'expression' in ch['changes']]
+    assert len(q) == 1 and q[0]['changes']['expression']['before'].startswith('<') and 'characters' in q[0]['changes']['expression']['after']
+    assert dj['sections']['sources']['added'] and dj['sections']['sources']['removed']
+
+
+@case('negative cases: a navigation bookmark is not reported; a report-level copy of a model measure is a duplicate, not a competing definition')
+def t_negative_cases():
+    def edit(d):
+        r = d / 'Finance.Report' / 'definition'
+        bm = (r / 'bookmarks' / 'bm2.bookmark.json').read_text(encoding='utf-8')
+        nav = bm.replace('"name":"bm2","displayName":"FY24 board view",', '"name":"bm3","displayName":"Go to overview","options":{"suppressData":true},')
+        nav = nav[:nav.index(',\n   {"name":"bf2"')] + nav[nav.index(']},\n  "sections"'):]
+        json.loads(nav)
+        (r / 'bookmarks' / 'bm3.bookmark.json').write_text(nav, encoding='utf-8')
+        x = r / 'reportExtensions.json'
+        x.write_text(x.read_text(encoding='utf-8').replace('"measures":[', '"measures":[{"name":"Spend","dataType":"Double","expression":"sum( FactGL[Amount] )"},'
+                                                                                '{"name":"Amount YTD","dataType":"Double","expression":"[Total Amount] * 2"},'), encoding='utf-8')
+    core = _variant('negative', edit)
+    checks = TMP / 'negative-checks.json'
+    run(S / 'run_structural_checks.py', core, ROOT / 'rules', checks)
+    c, by = load(core), _results(checks)
+    bm3 = next(b for b in c['report_bookmarks'] if b['name'] == 'bm3')
+    assert bm3['suppress_data'] and bm3['filters'] and bm3['filters'][0]['literal_count'] == 1
+    assert not any('Go to overview' in r['message'] for r in by['REP-014']) and len(by['REP-014']) == 2
+    g = {r['message'] for r in by['GOV-010']}
+    assert any(m.startswith('[Spend] is defined in the report Finance on FactGL, outside the model. Its expression is the same as the model measure [Total Amount]: a duplicate to remove, not a competing definition') for m in g), g
+    assert any(m.startswith('[Amount YTD]') and 'one name, two definitions' in m for m in g), g
+    assert any(m == '[Spend in thousands] is defined in the report Finance on FactGL, outside the model' for m in g), g
 
 
 # --------------------------------------------------------------------------- main

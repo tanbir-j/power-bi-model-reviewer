@@ -14,7 +14,7 @@ Queries the client runs against their own model, in DAX query view in Power BI D
 | 08 | storage_columns.csv | dictionary size and encoding per column |
 | 09 | storage_segments.csv | used size per column (optional) |
 | tests (generated) | tests.csv | orphan keys, duplicate keys, date gaps, control totals with PASS/FAIL |
-| workspace_access.template.csv (filled by hand) | workspace_access.csv | counts of principals by workspace role and type, so the review can say how many are exempt from row-level security. Counts only, no names |
+| workspace_access.template.csv (filled by hand) | workspace_access.csv | counts of principals by workspace role and type, so the review can say how many are exempt from row-level security. Counts of role assignments only, aggregated before upload. A file with names or addresses is not read |
 
 The tests query is generated from the evidence core by `scripts/generate_capture_tests.py`, so it is specific to the model: one orphan-key check and one blank-key check per relationship, one uniqueness check per one-side key, one gap check per date table, and a control-total template to complete by hand. Run it as a second round after the metadata round and export as tests.csv.
 

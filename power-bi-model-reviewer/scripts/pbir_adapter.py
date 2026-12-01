@@ -14,6 +14,7 @@ report-design rules need (title, alt text, axis start, gridlines, labels, backgr
 explicit colours, font sizes) and records which formatting objects are present.
 """
 from __future__ import annotations
+import hashlib
 import json
 import re
 from typing import Any
@@ -174,23 +175,48 @@ def _operators(cond, out):
     return out
 
 
-def filter_shape(flt):
-    """What a filter condition does, without its values: how many hard-coded values, of what kind, under which operators."""
+def _canonical(node, aliases):
+    """The condition with source aliases replaced by table names, so the same filter always serialises the same way."""
+    if isinstance(node, dict):
+        if set(node) == {'Source'} and node['Source'] in aliases:
+            return {'Entity': aliases[node['Source']]}
+        return {k: _canonical(v, aliases) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_canonical(v, aliases) for v in node]
+    return node
+
+
+def filter_shape(flt, context=''):
+    """What a filter condition does, without its values: how many hard-coded values, of what kind, under which operators.
+
+    The fingerprint is a truncated hash of the whole condition, values included. It exists so that a change of
+    value (one year for another) is detected by the diff when the count and kind stay the same. It is a change
+    detector, not protection: someone holding the core could test guesses against it for a small set of values."""
     if not isinstance(flt, dict):
-        return {'literal_count': 0, 'literal_kinds': [], 'operators': []}
+        return {'literal_count': 0, 'literal_kinds': [], 'operators': [], 'fingerprint': None}
     ops = []
     for w in flt.get('Where') or []:
         _operators((w or {}).get('Condition') or {}, ops)
     kinds = _literal_kinds(flt, [])
-    return {'literal_count': sum(1 for k in kinds if k != 'null'), 'literal_kinds': sorted(set(kinds)), 'operators': ops}
+    fp = None
+    if flt.get('Where'):
+        aliases = {f.get('Name'): f.get('Entity') for f in flt.get('From') or [] if isinstance(f, dict) and f.get('Name')}
+        canon = json.dumps(_canonical(flt['Where'], aliases), sort_keys=True, separators=(',', ':'))
+        fp = hashlib.sha256((context + '|' + canon).encode('utf-8')).hexdigest()[:10]
+    return {'literal_count': sum(1 for k in kinds if k != 'null'), 'literal_kinds': sorted(set(kinds)), 'operators': ops, 'fingerprint': fp}
+
+
+def _ctx(fr):
+    return f"{(fr or {}).get('entity')}.{(fr or {}).get('property') or (fr or {}).get('level')}"
 
 
 def _filters(cfg: dict, level: str, owner: str, file=None):
     out = []
     for i, f in enumerate(((cfg or {}).get('filters') or [])):
+        fr = field_ref(f.get('field') or {})
         out.append({'name': f.get('name'), 'level': level, 'owner': owner, 'type': f.get('type'),
-                    'field': field_ref(f.get('field') or {}), 'locked': f.get('isLockedInViewMode'), 'hidden': f.get('isHiddenInViewMode'),
-                    **filter_shape(f.get('filter')), 'how_created': f.get('howCreated'), '_file': file, '_locator': f'$.filterConfig.filters[{i}]'})
+                    'field': fr, 'locked': f.get('isLockedInViewMode'), 'hidden': f.get('isHiddenInViewMode'),
+                    **filter_shape(f.get('filter'), _ctx(fr)), 'how_created': f.get('howCreated'), '_file': file, '_locator': f'$.filterConfig.filters[{i}]'})
     return out
 
 
@@ -204,9 +230,10 @@ def _legacy_filters(raw, level: str, owner: str, file=None, locator='$'):
     for i, f in enumerate(items if isinstance(items, list) else []):
         if not isinstance(f, dict):
             continue
+        fr = field_ref(f.get('expression') or {})
         out.append({'name': f.get('name'), 'level': level, 'owner': owner, 'type': f.get('type'),
-                    'field': field_ref(f.get('expression') or {}), 'locked': f.get('isLockedInViewMode'), 'hidden': f.get('isHiddenInViewMode'),
-                    **filter_shape(f.get('filter')), 'how_created': f.get('howCreated'), '_file': file, '_locator': f'{locator}.filters[{i}]'})
+                    'field': fr, 'locked': f.get('isLockedInViewMode'), 'hidden': f.get('isHiddenInViewMode'),
+                    **filter_shape(f.get('filter'), _ctx(fr)), 'how_created': f.get('howCreated'), '_file': file, '_locator': f'{locator}.filters[{i}]'})
     return out
 
 
@@ -217,7 +244,8 @@ def _bookmark_filters(es: dict):
     def take(container, scope, owner):
         for f in ((((container or {}).get('filters')) or {}).get('byExpr')) or []:
             if isinstance(f, dict):
-                out.append({'scope': scope, 'owner': owner, 'field': field_ref(f.get('expression') or f.get('field') or {}), **filter_shape(f.get('filter'))})
+                fr = field_ref(f.get('expression') or f.get('field') or {})
+                out.append({'scope': scope, 'owner': owner, 'field': fr, **filter_shape(f.get('filter'), _ctx(fr))})
 
     take(es, 'report', None)
     for sec, sv in ((es or {}).get('sections') or {}).items():

@@ -82,4 +82,4 @@ The hidden-filter, bookmark and workspace-role checks follow ideas in Rien Schee
 
 ## Status
 
-Version 0.7.0. The pipeline passes its regression suite on synthetic fixtures; expect the first real runs to surface TMDL constructs and report patterns the fixtures do not cover.
+Version 0.7.1. The pipeline passes its regression suite on synthetic fixtures; expect the first real runs to surface TMDL constructs and report patterns the fixtures do not cover.

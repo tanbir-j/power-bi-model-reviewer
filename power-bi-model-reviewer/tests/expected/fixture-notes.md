@@ -62,4 +62,4 @@ The diff case derives a plausible earlier version of the PBIP fixture: single-di
 
 ## Running
 
-`python3 tests/run_regression.py` runs intake cases (policy exclusions, four secret shapes, symlink, zip, incomplete, empty, missing), the core assertions above, capture merge, test generation, maps including an unresolved-relationship case, rules with expected counts, the .bim and legacy fixtures, and validator positive and negative cases. 50 cases; all must pass before the scripts are used on a client file.
+`python3 tests/run_regression.py` runs intake cases (policy exclusions, four secret shapes, symlink, zip, incomplete, empty, missing), the core assertions above, capture merge, test generation, maps including an unresolved-relationship case, rules with expected counts, the .bim and legacy fixtures, and validator positive and negative cases. 54 cases; all must pass before the scripts are used on a client file.
