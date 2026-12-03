@@ -17,7 +17,7 @@ Include:
 - expected behaviour;
 - evidence used for testing;
 - confirmation that no secrets or client data are included;
-- whether `skill.zip` was rebuilt.
+- whether `skill.zip` was rebuilt (`python build_skill_zip.py`; do not zip the folder by hand).
 
 ## Design principles
 
