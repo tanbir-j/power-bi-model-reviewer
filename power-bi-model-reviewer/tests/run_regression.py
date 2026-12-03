@@ -13,6 +13,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 S = ROOT / 'scripts'
 FX = ROOT / 'tests' / 'fixtures'
+if not FX.exists() and (ROOT / 'tests' / 'fixtures.zip').exists():
+    # The packaged skill carries its fixtures as one archive, because a Power BI project is nested deeper than
+    # Claude's skill upload allows. Unpack it to a scratch folder and test from there.
+    import tempfile
+    import zipfile
+    _fx_root = Path(tempfile.mkdtemp(prefix='pbi-review-fixtures-'))
+    with zipfile.ZipFile(ROOT / 'tests' / 'fixtures.zip') as _z:
+        for _n in _z.namelist():
+            assert not _n.startswith(('/', '\\')) and '..' not in Path(_n).parts, f'unsafe path in fixtures.zip: {_n}'
+        _z.extractall(_fx_root)
+    FX = _fx_root / 'fixtures'
 PY = sys.executable
 results = []
 

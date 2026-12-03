@@ -5,6 +5,13 @@
 - Prepare private GitHub repository structure.
 - Add repository security and contribution guidance.
 
+## 0.7.2
+
+Packaging only. No change to what the skill does.
+
+- `skill.zip` is built by `build_skill_zip.py`. The test fixtures travel as `tests/fixtures.zip`, which the regression suite unpacks when it runs. Claude's skill upload refused the previous archive because a Power BI project fixture is nested ten folders deep.
+- `VERSION` inside the skill folder, so an installed copy can say which version it is.
+
 ## 0.7.1
 
 Corrections from an external review of 0.7.0.
