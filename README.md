@@ -71,7 +71,7 @@ Add the `power-bi-model-reviewer` folder to the approved working directory or sk
 2. Edit files inside `power-bi-model-reviewer/`.
 3. Run the regression suite: `python3 power-bi-model-reviewer/tests/run_regression.py`. Every case must pass.
 4. Validate the skill packaging (frontmatter is `name` and `description` only).
-5. Rebuild `skill.zip` with `python build_skill_zip.py`. It packs the test fixtures into one inner archive, because Claude's skill upload refuses paths more than ten folders deep and a Power BI project is that deep.
+5. Rebuild `skill.zip` with `python build_skill_zip.py`. The package leaves out `tests/`: Claude's skill upload refuses paths more than ten folders deep, which a Power BI project fixture is, and refuses nested archives. An installed copy checks itself with `python3 scripts/self_check.py`.
 6. Submit a pull request describing the change and test evidence.
 
 Do not commit client Power BI extracts, screenshots, data, credentials or generated review outputs.
@@ -82,4 +82,4 @@ The hidden-filter, bookmark and workspace-role checks follow ideas in Rien Schee
 
 ## Status
 
-Version 0.7.2. The pipeline passes its regression suite on synthetic fixtures; expect the first real runs to surface TMDL constructs and report patterns the fixtures do not cover.
+Version 0.7.3. The pipeline passes its regression suite on synthetic fixtures; expect the first real runs to surface TMDL constructs and report patterns the fixtures do not cover.
