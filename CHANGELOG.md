@@ -5,6 +5,14 @@
 - Prepare private GitHub repository structure.
 - Add repository security and contribution guidance.
 
+## 0.7.3
+
+Packaging only. No change to what the skill does.
+
+- `skill.zip` no longer carries `tests/`. Claude's skill upload refuses nested archives as well as deep paths, so the 0.7.2 package was refused too. The regression suite and fixtures stay in the repository.
+- `scripts/self_check.py`: a smoke test for an installed copy. It runs the pipeline on one small synthetic model and prints the version.
+- Regression suite: 55 cases.
+
 ## 0.7.2
 
 Packaging only. No change to what the skill does.

@@ -3,15 +3,19 @@
 
     python build_skill_zip.py
 
-The test fixtures include a Power BI project, and a Power BI project is nested ten folders deep. Claude's
-skill upload refuses an archive that holds a path that deep. So the fixtures travel as one inner archive,
-tests/fixtures.zip, which the regression suite unpacks when it runs. Everything else is copied as it is.
+The package is the skill as it runs: instructions, references, rules, schemas, scripts and templates. The
+regression suite and its fixtures stay in the repository and are left out, for two reasons found the hard
+way. Claude's skill upload refuses an archive with a path more than ten folders deep, and a Power BI
+project fixture is that deep. It also refuses an archive that holds another archive, so the fixtures cannot
+travel zipped inside it.
+
+An installed copy checks itself with scripts/self_check.py, which runs the pipeline on one small synthetic
+model. That model is copied into the package as templates/sample-model.bim.
 
 The source folder is not changed. Works on Windows, macOS and Linux; needs only Python.
 """
 from __future__ import annotations
 
-import io
 import sys
 import zipfile
 from pathlib import Path
@@ -19,12 +23,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 SKILL = 'power-bi-model-reviewer'
 OUT = ROOT / 'skill.zip'
-MAX_FOLDERS = 6          # the upload limit is ten; stay well inside it
-STAMP = (2026, 1, 1, 0, 0, 0)  # fixed, so the same source gives the same archive
+MAX_FOLDERS = 5                 # the upload limit is ten; stay well inside it
+ARCHIVES = {'.zip', '.skill', '.plugin', '.tar', '.gz', '.tgz', '.7z', '.rar'}
+STAMP = (2026, 1, 1, 0, 0, 0)   # fixed, so the same source gives the same archive
 
 
-def wanted(p: Path) -> bool:
-    return p.is_file() and '__pycache__' not in p.parts and p.suffix != '.pyc'
+def wanted(p: Path, src: Path) -> bool:
+    rel = p.relative_to(src)
+    return p.is_file() and '__pycache__' not in rel.parts and p.suffix != '.pyc' and rel.parts[0] != 'tests'
 
 
 def add(z: zipfile.ZipFile, name: str, data: bytes) -> None:
@@ -36,30 +42,23 @@ def add(z: zipfile.ZipFile, name: str, data: bytes) -> None:
 
 def main() -> int:
     src = ROOT / SKILL
-    if not (src / 'SKILL.md').exists():
-        print(f'{src}/SKILL.md not found', file=sys.stderr)
+    sample = src / 'tests' / 'fixtures' / 'synthetic-model.bim'
+    for need in (src / 'SKILL.md', src / 'VERSION', src / 'scripts' / 'self_check.py', sample):
+        if not need.exists():
+            print(f'{need} not found', file=sys.stderr)
+            return 1
+    files = {f'{SKILL}/' + p.relative_to(src).as_posix(): p.read_bytes() for p in src.rglob('*') if wanted(p, src)}
+    files[f'{SKILL}/templates/sample-model.bim'] = sample.read_bytes()
+    problems = [f'{n}: {n.count("/")} folders deep' for n in files if n.count('/') > MAX_FOLDERS]
+    problems += [f'{n}: an archive inside the archive' for n in files if Path(n).suffix.lower() in ARCHIVES or files[n][:4] == b'PK\x03\x04']
+    if problems:
+        print('\n'.join(problems), file=sys.stderr)
         return 1
-    fixtures = src / 'tests' / 'fixtures'
-    inner = io.BytesIO()
-    n_fix = 0
-    with zipfile.ZipFile(inner, 'w') as z:
-        for p in sorted(x for x in fixtures.rglob('*') if wanted(x)):
-            add(z, 'fixtures/' + p.relative_to(fixtures).as_posix(), p.read_bytes())
-            n_fix += 1
-    names = []
     with zipfile.ZipFile(OUT, 'w') as z:
-        for p in sorted(x for x in src.rglob('*') if wanted(x) and fixtures not in x.parents):
-            name = f'{SKILL}/' + p.relative_to(src).as_posix()
-            add(z, name, p.read_bytes())
-            names.append(name)
-        name = f'{SKILL}/tests/fixtures.zip'
-        add(z, name, inner.getvalue())
-        names.append(name)
-    deepest = max(n.count('/') for n in names)
-    if deepest > MAX_FOLDERS:
-        print(f'a path is {deepest} folders deep; the limit set here is {MAX_FOLDERS}', file=sys.stderr)
-        return 1
-    print(f'{OUT.name}: {len(names)} files, deepest path {deepest} folders, {n_fix} fixture files inside tests/fixtures.zip, {OUT.stat().st_size:,} bytes')
+        for name in sorted(files):
+            add(z, name, files[name])
+    version = (src / 'VERSION').read_text(encoding='utf-8').strip()
+    print(f'{OUT.name}: version {version}, {len(files)} files, deepest path {max(n.count("/") for n in files)} folders, no nested archives, {OUT.stat().st_size:,} bytes')
     return 0
 
 

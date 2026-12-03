@@ -240,7 +240,7 @@ The skill needs no other skill and exchanges no format with one. Client requirem
 
 Compatibility: Python 3.10+. No Windows, MCP, tenant access or external tools required. Gitleaks optional (pinned, organisation-approved). Web search optional for benchmarks and platform-feature currency.
 
-Read only the relevant adapter: `references/runtime-claude.md`, `references/runtime-chatgpt.md`, `references/power-bi-service-acquisition.md`. Run `tests/run_regression.py` after installing or updating the skill; a failing suite means the scripts cannot be trusted on a client file.
+Read only the relevant adapter: `references/runtime-claude.md`, `references/runtime-chatgpt.md`, `references/power-bi-service-acquisition.md`. Run `python3 scripts/self_check.py` after installing or updating the skill; a failing check means the scripts cannot be trusted on a client file.
 
 ## Boundaries
 

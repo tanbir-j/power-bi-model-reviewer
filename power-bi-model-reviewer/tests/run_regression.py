@@ -13,17 +13,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 S = ROOT / 'scripts'
 FX = ROOT / 'tests' / 'fixtures'
-if not FX.exists() and (ROOT / 'tests' / 'fixtures.zip').exists():
-    # The packaged skill carries its fixtures as one archive, because a Power BI project is nested deeper than
-    # Claude's skill upload allows. Unpack it to a scratch folder and test from there.
-    import tempfile
-    import zipfile
-    _fx_root = Path(tempfile.mkdtemp(prefix='pbi-review-fixtures-'))
-    with zipfile.ZipFile(ROOT / 'tests' / 'fixtures.zip') as _z:
-        for _n in _z.namelist():
-            assert not _n.startswith(('/', '\\')) and '..' not in Path(_n).parts, f'unsafe path in fixtures.zip: {_n}'
-        _z.extractall(_fx_root)
-    FX = _fx_root / 'fixtures'
 PY = sys.executable
 results = []
 
@@ -1374,6 +1363,14 @@ def t_negative_cases():
     assert any(m.startswith('[Spend] is defined in the report Finance on FactGL, outside the model. Its expression is the same as the model measure [Total Amount]: a duplicate to remove, not a competing definition') for m in g), g
     assert any(m.startswith('[Amount YTD]') and 'one name, two definitions' in m for m in g), g
     assert any(m == '[Spend in thousands] is defined in the report Finance on FactGL, outside the model' for m in g), g
+
+
+@case('self-check: the smoke test shipped in the installed package passes and names the version')
+def t_self_check():
+    r = run(S / 'self_check.py')
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert 'Self-check passed.' in r.stdout and r.stdout.count('PASS  ') == 9 and 'FAIL' not in r.stdout, r.stdout
+    assert (ROOT / 'VERSION').read_text(encoding='utf-8').strip() in r.stdout.splitlines()[0]
 
 
 # --------------------------------------------------------------------------- main
