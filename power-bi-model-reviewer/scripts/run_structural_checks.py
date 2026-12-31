@@ -9,9 +9,13 @@ result carries the rule's tier, authority citation, affected object ids and evid
 so the finding the reviewer writes can be validated against the core.
 """
 from __future__ import annotations
-import argparse, json, re
+import argparse, json, re, sys
 from collections import defaultdict
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from build_evidence_core import dax_code, security_reach  # noqa: E402
+from derive_handover import build_references  # noqa: E402
 
 DECORATIVE = {'textbox', 'shape', 'image', 'actionButton', 'basicShape', 'slicer', 'advancedSlicerVisual'}
 KEY_NAME = re.compile(r'(?<=[a-z0-9])(?:Key|ID|Id|SK|Ordinal)$|(?<=[_ ])(?:[Kk]ey|[Ii][Dd]|SK|sk|[Oo]rdinal|[Ss]ort(?:[Oo]rder)?)$|^(?:ID|Id|id|Key|key|Ordinal|ordinal|Sort ?Order|sort ?order)$')
@@ -196,12 +200,12 @@ def h_parallel_tables(ctx, rule):
 
 
 def h_measure_iferror(ctx, rule):
-    return [res(rule, [m['id']], m['evidence'], f"[{m['name']}] uses IFERROR/ISERROR") for m in ctx.measures if re.search(r'\b(IFERROR|ISERROR)\s*\(', m.get('expression') or '', re.I)]
+    return [res(rule, [m['id']], m['evidence'], f"[{m['name']}] uses IFERROR/ISERROR") for m in ctx.measures if re.search(r'\b(IFERROR|ISERROR)\s*\(', dax_code(m.get('expression')), re.I)]
 
 
 def h_blank_to_value(ctx, rule):
     pat = re.compile(r'\+\s*0\b|COALESCE\s*\([^)]*,\s*0\s*\)|IF\s*\(\s*ISBLANK\s*\([^)]*\)\s*,\s*0', re.I)
-    return [res(rule, [m['id']], m['evidence'], f"[{m['name']}] converts BLANK to a value") for m in ctx.measures if pat.search(m.get('expression') or '')]
+    return [res(rule, [m['id']], m['evidence'], f"[{m['name']}] converts BLANK to a value") for m in ctx.measures if pat.search(dax_code(m.get('expression')))]
 
 
 def h_unresolved_dax_reference(ctx, rule):
@@ -218,7 +222,7 @@ def h_unresolved_dax_reference(ctx, rule):
 def h_division_operator(ctx, rule):
     out = []
     for m in ctx.measures:
-        e = re.sub(r'"[^"]*"', '', m.get('expression') or '')
+        e = dax_code(m.get('expression'))  # a slash in a comment or a string is not a division
         if '/' in e and not re.search(r'\bDIVIDE\s*\(', e, re.I):
             out.append(res(rule, [m['id']], m['evidence'], f"[{m['name']}] divides with the / operator"))
     return out
@@ -226,7 +230,7 @@ def h_division_operator(ctx, rule):
 
 def h_filter_whole_table(ctx, rule):
     pat = re.compile(r"CALCULATE(?:TABLE)?\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*?\bFILTER\s*\(\s*(?:ALL\s*\(\s*)?'?[A-Za-z_][^'\[\]()]*'?\s*\)?\s*,", re.I | re.S)
-    return [res(rule, [m['id']], m['evidence'], f"[{m['name']}] filters a whole table inside CALCULATE") for m in ctx.measures if pat.search(m.get('expression') or '')]
+    return [res(rule, [m['id']], m['evidence'], f"[{m['name']}] filters a whole table inside CALCULATE") for m in ctx.measures if pat.search(dax_code(m.get('expression')))]
 
 
 def h_calculated_columns_present(ctx, rule):
@@ -239,7 +243,12 @@ def h_no_marked_date_table(ctx, rule):
     uses_ti = any(re.search(r'\b(DATESYTD|TOTALYTD|SAMEPERIODLASTYEAR|DATEADD|DATESINPERIOD|PREVIOUSMONTH|PARALLELPERIOD|DATESMTD|DATESQTD)\s*\(', m.get('expression') or '', re.I) for m in ctx.measures)
     if marked or not ctx.core['tables']:
         return []
-    return [res(rule, [], [e for t in ctx.core['tables'][:1] for e in t['evidence']], 'no table has dataCategory Time' + ('; time-intelligence functions are in use' if uses_ti else ''))]
+    cols = {c['id']: c for c in ctx.core['columns']}
+    date_keys = [r for r in ctx.core['relationships'] if any(str((cols.get(r.get(k)) or {}).get('data_type') or '').lower() in ('datetime', 'date') for k in ('from_column_id', 'to_column_id'))]
+    if not uses_ti and not date_keys:
+        return []  # a period-grain model with no date relationship and no time intelligence has nothing for a date table to do
+    return [res(rule, [], [e for t in ctx.core['tables'][:1] for e in t['evidence']], 'no table has dataCategory Time' + ('; time-intelligence functions are in use' if uses_ti else '')
+                + (f'; {len(date_keys)} relationship(s) join on a date column' if date_keys else ''))]
 
 
 def h_auto_date_time(ctx, rule):
@@ -338,7 +347,7 @@ def h_literal_connection(ctx, rule):
     for s in ctx.core['sources']:
         fa = s.get('first_argument')
         if fa and fa.startswith('"') and s.get('connector', '').split('.')[0] in ('Sql', 'Odbc', 'OleDb', 'Oracle', 'PostgreSQL', 'MySql', 'Snowflake', 'Databricks', 'AnalysisServices'):
-            out.append(res(rule, [s['id'], *s.get('used_by_query_ids', [])], s['evidence'], f"{s['connector']} is called with literal {fa}"))
+            out.append(res(rule, [s['id'], *s.get('used_by_query_ids', [])], s['evidence'], f"{s['connector']} is called with a server name written into the query, not a parameter"))
     return out
 
 
@@ -370,12 +379,17 @@ def h_table_naming_consistency(ctx, rule):
         n = t['name']
         if re.match(r'^(Dim|Fact|Bridge)[A-Z]', n):
             conv['PascalPrefix'].append(t)
-        elif re.match(r'^(dim|fact|brg|bridge|d|f)_', n, re.I):
+        elif re.match(r'^[a-z][a-z0-9]{0,9}_', n):
             conv['snake_prefix'].append(t)
         elif ' ' in n:
             conv['spaced'].append(t)
         else:
             conv['plain'].append(t)
+    holders = {m['table_id'] for m in ctx.measures}
+    for k in list(conv):  # a table that exists only to hold measures is named for people, not for the convention
+        conv[k] = [t for t in conv[k] if not (t['id'] in holders and sum(1 for c in ctx.core['columns'] if c['table_id'] == t['id']) <= 1)]
+        if not conv[k]:
+            del conv[k]
     if len(conv) <= 1:
         return []
     dominant = max(conv, key=lambda k: len(conv[k]))
@@ -414,7 +428,7 @@ def _page_name(ctx, v):
 
 
 def h_visual_type_in(ctx, rule):
-    return [res(rule, [v['id']], v['evidence'], f"{_page_name(ctx, v)} / {v['name']} is a {v['visual_type']}") for v in ctx.visuals if v.get('visual_type') in rule['types']]
+    return [res(rule, [v['id']], v['evidence'], f"{_page_name(ctx, v)} / {v.get('label') or v['name']} is a {v['visual_type']}") for v in ctx.visuals if v.get('visual_type') in rule['types']]
 
 
 def h_axis_not_zero(ctx, rule):
@@ -423,17 +437,17 @@ def h_axis_not_zero(ctx, rule):
         start = (v.get('formatting') or {}).get('value_axis_start')
         if isinstance(start, (int, float)) and start != 0:
             sev = 'high' if 'bar' in (v.get('visual_type') or '').lower() or 'column' in (v.get('visual_type') or '').lower() else rule['default_severity']
-            out.append(res(rule, [v['id']], v['evidence'], f"{_page_name(ctx, v)} / {v['name']} ({v['visual_type']}) value axis starts at {start}", {'severity': sev}))
+            out.append(res(rule, [v['id']], v['evidence'], f"{_page_name(ctx, v)} / {v.get('label') or v['name']} ({v['visual_type']}) value axis starts at {start}", {'severity': sev}))
     return out
 
 
 def h_background_or_border(ctx, rule):
-    return [res(rule, [v['id']], v['evidence'], f"{_page_name(ctx, v)} / {v['name']} has " + ' and '.join(k for k, on in (('background', (v.get('formatting') or {}).get('background_shown')), ('border', (v.get('formatting') or {}).get('border_shown'))) if on))
+    return [res(rule, [v['id']], v['evidence'], f"{_page_name(ctx, v)} / {v.get('label') or v['name']} has " + ' and '.join(k for k, on in (('background', (v.get('formatting') or {}).get('background_shown')), ('border', (v.get('formatting') or {}).get('border_shown'))) if on))
             for v in ctx.visuals if (v.get('formatting') or {}).get('background_shown') or (v.get('formatting') or {}).get('border_shown')]
 
 
 def h_missing_title(ctx, rule):
-    return [res(rule, [v['id']], v['evidence'], f"{_page_name(ctx, v)} / {v['name']} ({v['visual_type']}) has no explicit title")
+    return [res(rule, [v['id']], v['evidence'], f"{_page_name(ctx, v)} / {v.get('label') or v['name']} ({v['visual_type']}) has no explicit title")
             for v in ctx.visuals if v.get('visual_type') not in DECORATIVE | {'card', 'cardVisual', 'kpi'} and not (v.get('formatting') or {}).get('title_text')]
 
 
@@ -456,12 +470,12 @@ def h_overlapping_visuals(ctx, rule):
 
 
 def h_explicit_colours(ctx, rule):
-    return [res(rule, [v['id']], v['evidence'], f"{_page_name(ctx, v)} / {v['name']} sets explicit colours: " + ', '.join(str(c['colour']) for c in (v.get('formatting') or {}).get('explicit_colours', [])))
+    return [res(rule, [v['id']], v['evidence'], f"{_page_name(ctx, v)} / {v.get('label') or v['name']} sets explicit colours: " + ', '.join(str(c['colour']) for c in (v.get('formatting') or {}).get('explicit_colours', [])))
             for v in ctx.visuals if (v.get('formatting') or {}).get('explicit_colours')]
 
 
 def h_missing_alt_text(ctx, rule):
-    return [res(rule, [v['id']], v['evidence'], f"{_page_name(ctx, v)} / {v['name']} ({v['visual_type']}) has no alt text")
+    return [res(rule, [v['id']], v['evidence'], f"{_page_name(ctx, v)} / {v.get('label') or v['name']} ({v['visual_type']}) has no alt text")
             for v in ctx.visuals if v.get('visual_type') not in DECORATIVE and not (v.get('formatting') or {}).get('alt_text')]
 
 
@@ -503,7 +517,7 @@ def h_small_font(ctx, rule):
     for v in ctx.visuals:
         small = [f for f in (v.get('formatting') or {}).get('font_sizes', []) if f < thr]
         if small:
-            out.append(res(rule, [v['id']], v['evidence'], f"{_page_name(ctx, v)} / {v['name']} uses font size {min(small)}"))
+            out.append(res(rule, [v['id']], v['evidence'], f"{_page_name(ctx, v)} / {v.get('label') or v['name']} uses font size {min(small)}"))
     for t in ctx.core['report_themes']:
         for cls, spec in (t.get('text_classes') or {}).items():
             fs = (spec or {}).get('fontSize')
@@ -600,7 +614,7 @@ def h_implicit_measure(ctx, rule):
         v = vis.get(vid) or {}
         what = ', '.join(sorted({f"{AGG_FUNCTION.get(b.get('function'), 'aggregate')} of {b.get('entity')}[{b.get('property')}]" for b in bs}))
         out.append(res(rule, [vid, *sorted({b['resolved_object_id'] for b in bs if b.get('resolved_object_id')})], v.get('evidence') or bs[0].get('evidence') or [],
-                       f"{_page_name(ctx, v)} / {v.get('name')} shows {what} with no measure behind it"))
+                       f"{_page_name(ctx, v)} / {v.get('label') or v.get('name')} shows {what} with no measure behind it"))
     return out
 
 
@@ -656,6 +670,79 @@ def h_local_file_source(ctx, rule):
             continue
         used = ', '.join(qn.get(q, q) for q in s.get('used_by_query_ids', [])[:4])
         out.append(res(rule, [s['id'], *s.get('used_by_query_ids', [])], s['evidence'], f"{s['connector']} reads {kind} in {used or 'a query'}", extra))
+    return out
+
+
+# ---- found by reading a real model
+def h_unsecured_table_from_secured(ctx, rule):
+    """A calculated table is filled at refresh, without the reader's role. If it is built from tables a row filter
+    restricts, and no row filter is on it or reaches it, it shows every reader what those filters were meant to restrict."""
+    reach = security_reach(ctx.core)
+    if not reach:
+        return []
+    tables = {t['id']: t for t in ctx.core['tables']}
+    col_table = {c['id']: c['table_id'] for c in ctx.core['columns']}
+    out = []
+    for ct in ctx.core.get('calculated_tables') or []:
+        if ct['table_id'] in reach:
+            continue
+        srcs = set(ct.get('table_dependencies') or []) | {col_table.get(c) for c in ct.get('column_dependencies') or []}
+        hit = sorted(s for s in srcs if s in reach and s in tables)
+        if hit:
+            names = ', '.join(tables[s]['name'] for s in hit)
+            out.append(res(rule, [ct['table_id'], *hit], ct['evidence'],
+                           f"{ct['table']} is a calculated table that no row filter is on or reaches, built from {names}, which {'is' if len(hit) == 1 else 'are'} restricted. "
+                           'Every reader in the role can list its rows'))
+    return out
+
+
+def h_volatile_outside_measure(ctx, rule):
+    """TODAY() or NOW() in a calculated table or column is fixed at refresh, so the same source gives different results on different days."""
+    out = []
+    for ct in ctx.core.get('calculated_tables') or []:
+        if ct.get('volatile_functions'):
+            out.append(res(rule, [ct['table_id']], ct['evidence'], f"calculated table {ct['table']} uses {', '.join(ct['volatile_functions'])}: its rows depend on the day it was refreshed"))
+    for c in ctx.core.get('calculated_columns') or []:
+        if c.get('volatile_functions'):
+            out.append(res(rule, [c['id']], c['evidence'], f"calculated column {c['table']}[{c['name']}] uses {', '.join(c['volatile_functions'])}: its values depend on the day it was refreshed"))
+    for r in ctx.core.get('roles') or []:
+        tps = [tp for tp in r.get('table_permissions') or [] if tp.get('volatile_functions')]
+        if tps:
+            fns = sorted({f for tp in tps for f in tp['volatile_functions']})
+            out.append(res(rule, [r['id']], r['evidence'], f"role {r['name']} uses {', '.join(fns)} in {len(tps)} table filter(s): access is decided on the query day, in UTC",
+                           {'severity': 'info', 'result_type': 'CANDIDATE'}))
+    return out
+
+
+def h_deprecated_with_dependants(ctx, rule):
+    """An object labelled deprecated, legacy or obsolete that other objects are still built on."""
+    label = re.compile(r'\b(deprecated|legacy|obsolete|retired|do not use|to be removed|superseded)\b', re.I)
+    refs, _ = build_references(ctx.core)
+    col_ids = defaultdict(list)
+    for c in ctx.core['columns']:
+        col_ids[c['table_id']].append(c['id'])
+    out = []
+
+    def dependants(ids):
+        by = defaultdict(set)
+        for i in ids:
+            for r in refs.get(i, []):
+                if r['kind'] in ('calculated_table', 'calculated_column', 'measure', 'calculation_item', 'role') and r['by'] not in ids and r.get('via') != 'rls_filter':
+                    by[r['kind']].add(r['name'])
+        return by
+
+    for t in ctx.core['tables']:
+        if label.search(str(t.get('description') or '')) or label.search(t['name']):
+            by = dependants([t['id'], *col_ids[t['id']]])
+            if by:
+                what = '; '.join(f"{len(v)} {k.replace('_', ' ')}(s): {', '.join(sorted(v)[:3])}{' and more' if len(v) > 3 else ''}" for k, v in sorted(by.items()))
+                out.append(res(rule, [t['id']], t['evidence'], f"{t['name']} is labelled {label.search(str(t.get('description') or '') + ' ' + t['name']).group(1).lower()} and is still used by {what}"))
+    for m in ctx.measures:
+        if label.search(str(m.get('description') or '')):
+            by = dependants([m['id']])
+            if by:
+                what = '; '.join(f"{len(v)} {k.replace('_', ' ')}(s)" for k, v in sorted(by.items()))
+                out.append(res(rule, [m['id']], m['evidence'], f"[{m['name']}] is labelled {label.search(m['description']).group(1).lower()} and is still used by {what}"))
     return out
 
 

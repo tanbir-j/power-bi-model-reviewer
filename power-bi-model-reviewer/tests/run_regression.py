@@ -338,9 +338,19 @@ def t_tests_generator():
     dax = out.read_text(encoding='utf-8')
     assert dax.count('"test_id", "T-REL-') == 13 and 'T-REL-07-M2M-OVERLAP' in dax
     assert 'T-KEY-01-UNIQUE' in dax and 'T-DATE-01-GAPS' in dax and 'T-DATE-01-DUPDATES' in dax
-    assert '[__r]' not in dax and 'EVALUATE\nUNION(' in dax
-    assert "LOOKUPVALUE('DimDate'[DateKey], 'DimDate'[DateKey], 'FactGL'[DateKey])" in dax
-    assert 'T-CTRL-01' in dax
+    assert 'EVALUATE\nVAR __tests =\nUNION(' in dax and dax.count('EVALUATE') == 1 and 'T-CTRL-01' in dax
+    # each expression appears once: the status is derived from the result column, not by evaluating the test again
+    orphan = "COUNTROWS(EXCEPT(FILTER(ALL('FactGL'[DateKey]), NOT ISBLANK('FactGL'[DateKey])), ALL('DimDate'[DateKey]))) + 0"
+    assert dax.count(orphan) == 1 and 'LOOKUPVALUE' not in dax and '__r' not in dax
+    assert '"status", SWITCH(TRUE(), [kind] = "INVENTORY", "RECORDED", [result] = [expected], "PASS", [kind] = "REVIEW", "REVIEW", "FAIL")' in dax
+    # blank keys are a question, row counts are inventory, and neither can report PASS by construction
+    assert dax.count('"kind", "REVIEW"') == 6 and dax.count('"kind", "INVENTORY"') == dax.count('"test_id", "T-ROWS-') and '>= 0' not in dax
+    # uniqueness compares rows with distinct values; comparing a column's distinct values with themselves can only be zero
+    assert "COUNTROWS(ALLNOBLANKROW('DimDate')) - COUNTROWS(ALLNOBLANKROW('DimDate'[DateKey]))" in dax and 'DISTINCT(ALL(' not in dax
+    one = TMP / 'tests-factgl.dax'
+    run(S / 'generate_capture_tests.py', CORE, one, '--only', 'FactGL')
+    od = one.read_text(encoding='utf-8')
+    assert 'limited to: FactGL' in od and 'FactBudget[' not in od.split('// Control totals')[0].replace('-> ', '') and 'T-ROWS' in od and od.count('"test_id", "T-ROWS-') == 1
 
 
 # --------------------------------------------------------------------------- handover
@@ -1365,11 +1375,386 @@ def t_negative_cases():
     assert any(m == '[Spend in thousands] is defined in the report Finance on FactGL, outside the model' for m in g), g
 
 
+# --------------------------------------------------------------------------- 0.8.0: fixes from the first real run, and the handover guide
+def _v08_edit(d):
+    defn = d / 'Finance.SemanticModel' / 'definition'
+    role = defn / 'roles' / 'Account security.tmdl'
+    role.write_text(role.read_text(encoding='utf-8') + '\n\ttablePermission DimAccount = DimAccount[AccountKey] > 0 && TODAY() >= DATE(2020,1,1)\n', encoding='utf-8')
+    fg = defn / 'tables' / 'FactGL.tmdl'
+    t = fg.read_text(encoding='utf-8')
+    anchor = "\tmeasure 'Line Count' = COUNTROWS(FactGL)\n"
+    assert anchor in t
+    fg.write_text(t.replace(anchor, "\tmeasure 'Net Check' =\n"
+                                    "\t\t\t// the ratio a/b is not used here\n"
+                                    "\t\t\tVAR t = ADDCOLUMNS(VALUES(DimAccount[AccountKey]), \"Flag\", 1)\n"
+                                    "\t\t\tRETURN IF(NOT [Total Amount] > 0, \"n/a [Missing Thing]\", COUNTROWS(FILTER(t, [Flag] = 1)))\n"
+                                    "\t\tformatString: 0\n"
+                                    "\t\tlineageTag: m-80\n\n" + anchor), encoding='utf-8')
+    tables = defn / 'tables'
+    (tables / 'GL Summary.tmdl').write_text("table 'GL Summary'\n\tlineageTag: t-glsum\n\n\tcolumn AccountKey\n\t\tdataType: int64\n\t\tsourceColumn: [AccountKey]\n\t\tlineageTag: c-80\n\n"
+                                            "\tpartition 'GL Summary' = calculated\n\t\tmode: import\n\t\tsource = SUMMARIZE(FactGL, FactGL[AccountKey], \"Total\", SUM(FactGL[Amount]))\n", encoding='utf-8')
+    (tables / 'Open Periods.tmdl').write_text("table 'Open Periods'\n\tlineageTag: t-open\n\n\tcolumn Date\n\t\tdataType: dateTime\n\t\tsourceColumn: [Date]\n\t\tlineageTag: c-81\n\n"
+                                              "\tpartition 'Open Periods' = calculated\n\t\tmode: import\n\t\tsource = FILTER(VALUES(DimDate[Date]), DimDate[Date] <= TODAY())\n", encoding='utf-8')
+    (tables / 'Legacy Mapping.tmdl').write_text("/// Deprecated: replaced by DimAccount\ntable 'Legacy Mapping'\n\tlineageTag: t-legacy\n\n\tcolumn Code\n\t\tdataType: string\n\t\tsourceColumn: Code\n\t\tlineageTag: c-82\n\n"
+                                                "\tpartition 'Legacy Mapping' = m\n\t\tmode: import\n\t\tsource = #table({\"Code\"}, {})\n", encoding='utf-8')
+    (tables / 'Account Lookup.tmdl').write_text("table 'Account Lookup'\n\tlineageTag: t-lookup\n\n\tcolumn Code\n\t\tdataType: string\n\t\tsourceColumn: [Code]\n\t\tlineageTag: c-83\n\n"
+                                                "\tpartition 'Account Lookup' = calculated\n\t\tmode: import\n\t\tsource = SELECTCOLUMNS('Legacy Mapping', \"Code\", 'Legacy Mapping'[Code])\n", encoding='utf-8')
+    m = defn / 'model.tmdl'
+    m.write_text(m.read_text(encoding='utf-8').replace("ref table 'Time Intelligence'\n", "ref table 'Time Intelligence'\nref table 'GL Summary'\nref table 'Open Periods'\nref table 'Legacy Mapping'\nref table 'Account Lookup'\n"), encoding='utf-8')
+
+
+V08 = {}
+
+
+def _v08():
+    if not V08:
+        core = _variant('v08', _v08_edit)
+        checks, hand = TMP / 'v08-checks.json', TMP / 'v08-handover'
+        run(S / 'run_structural_checks.py', core, ROOT / 'rules', checks)
+        run(S / 'derive_handover.py', core, hand)
+        V08.update(core=core, checks=checks, hand=hand)
+    return V08
+
+
+@case('dax reading: comments and strings are not code; NOT and RETURN are not references; a column made in ADDCOLUMNS is not a missing measure')
+def t_v08_dax_code():
+    sys.path.insert(0, str(S))
+    from build_evidence_core import dax_code
+    src = 'VAR a = 1 // a/b here\nRETURN "x [Y] / z" & [M] /* 1/0 */'
+    code = dax_code(src)
+    assert len(code) == len(src) and code.count('\n') == 1 and '/' not in code and '[Y]' not in code and '[M]' in code, code
+    v = _v08()
+    c = load(v['core'])
+    m = next(x for x in c['measures'] if x['name'] == 'Net Check')
+    total = next(x for x in c['measures'] if x['name'] == 'Total Amount')
+    assert m['format_string'] == '0', repr(m['format_string'])
+    assert m['unresolved_references'] == [], m['unresolved_references']
+    assert m['measure_dependencies'] == [total['id']], m['measure_dependencies']
+    by = _results(v['checks'])
+    assert not any(m['id'] in r['affected_object_ids'] for r in by.get('DAX-005', [])), 'a slash in a comment was read as a division'
+    assert not any(m['id'] in r['affected_object_ids'] for r in by.get('DAX-004', [])), 'NOT, RETURN or a virtual column was read as a missing measure'
+    assert any(next(x for x in c['measures'] if x['name'] == 'Variance %')['id'] in r['affected_object_ids'] for r in by.get('DAX-005', []) + by.get('DAX-002', [])), 'the real division is no longer found'
+
+
+@case('security reach: a row filter restricts what it reaches through relationships; a calculated table built from restricted tables is flagged')
+def t_v08_security():
+    from build_evidence_core import security_reach
+    base = load(CORE)
+    name = {t['id']: t['name'] for t in base['tables']}
+    r0 = {name[k]: v for k, v in security_reach(base).items()}
+    assert set(r0) == {'DimUser', 'BridgeSecurity'} and r0['DimUser']['direct'] == ['Account security'] and not r0['BridgeSecurity']['direct'], r0
+    v = _v08()
+    c = load(v['core'])
+    name = {t['id']: t['name'] for t in c['tables']}
+    r1 = {name[k]: v for k, v in security_reach(c).items()}
+    assert {'DimAccount', 'FactGL', 'FactBudget'} <= set(r1) and 'GL Summary' not in r1 and 'DimDate' not in r1, sorted(r1)
+    by = _results(v['checks'])
+    msgs = [r['message'] for r in by.get('MOD-010', [])]
+    assert len(msgs) == 1 and msgs[0].startswith('GL Summary is a calculated table that no row filter is on or reaches, built from FactGL'), msgs
+    assert not _results(CHECKS).get('MOD-010'), 'MOD-010 fired on a model whose calculated table reads no restricted table'
+    vol = ' | '.join(r['message'] for r in by.get('MOD-011', []))
+    assert 'Open Periods' in vol and 'Account security' in vol and 'DimDate' not in vol.replace('DimDate[Date]', ''), vol
+
+
+@case('dependants: a deprecated table a calculated table still reads is reported, and is not listed as unused')
+def t_v08_dependants():
+    v = _v08()
+    by = _results(v['checks'])
+    g = [r['message'] for r in by.get('GOV-012', [])]
+    assert len(g) == 1 and 'Legacy Mapping' in g[0] and 'Account Lookup' in g[0], g
+    dead = {d['name'] for d in load(v['hand'] / 'handover.json')['dead_objects']}
+    assert not any('Legacy Mapping' in d for d in dead), dead
+    assert not any(d in ('DimUser', 'DimUser[UPN]', 'DimAccount[AccountKey]') for d in dead), dead
+    for name in (CHECKS, v['checks'], TMP / 'bim-checks.json'):
+        assert load(name)['skipped'] == [], f"a rule stopped with an error on {Path(name).name}: {load(name)['skipped']}"
+    broken = load(v['checks'])
+    broken['skipped'] = [{'rule_id': 'GOV-012', 'reason': 'AttributeError: example'}]
+    (TMP / 'v08-broken-checks.json').write_text(json.dumps(broken), encoding='utf-8')
+    run(S / 'render_check_report.py', v['core'], TMP / 'v08-broken-checks.json', TMP / 'v08-broken.md')
+    assert '1 rule(s) stopped with an error and gave no result: GOV-012. Their absence from this report is not a pass' in (TMP / 'v08-broken.md').read_text(encoding='utf-8')
+
+
+@case('false positives from the first real run: prefixes are one convention, no date-table demand without time intelligence, bridges need two parents')
+def t_v08_false_positives():
+    def edit(d):
+        defn = d / 'Finance.SemanticModel' / 'definition'
+        for p in (defn / 'tables').glob('*.tmdl'):
+            t = p.read_text(encoding='utf-8')
+            for fn in ('DATESYTD(DimDate[Date])', 'SAMEPERIODLASTYEAR(DimDate[Date])'):
+                t = t.replace(fn, 'ALL(DimDate)')
+            p.write_text(t, encoding='utf-8')
+        dd = defn / 'tables' / 'DimDate.tmdl'
+        dd.write_text(dd.read_text(encoding='utf-8').replace('\tdataCategory: Time\n', ''), encoding='utf-8')
+        cg = defn / 'tables' / 'Time Intelligence.tmdl'
+        if cg.exists():
+            cg.unlink()
+            m = defn / 'model.tmdl'
+            m.write_text(m.read_text(encoding='utf-8').replace("ref table 'Time Intelligence'\n", ''), encoding='utf-8')
+        rel = defn / 'relationships.tmdl'
+        t = rel.read_text(encoding='utf-8')
+        for a, b in (('FactGL.DateKey', 'FactGL.PeriodKey'), ('FactGL.PostingDateKey', 'FactGL.PostingPeriodKey'), ('FactBudget.DateKey', 'FactBudget.PeriodKey'), ('DimDate.DateKey', 'DimDate.PeriodKey')):
+            t = t.replace(a, b)
+        rel.write_text(t, encoding='utf-8')
+        for f, cols in (('FactGL.tmdl', ('DateKey', 'PostingDateKey')), ('FactBudget.tmdl', ('DateKey',)), ('DimDate.tmdl', ('DateKey',))):
+            p = defn / 'tables' / f
+            t = p.read_text(encoding='utf-8')
+            for col in cols:
+                t = t.replace(f'column {col}\n', f"column {col.replace('DateKey', 'PeriodKey')}\n").replace(f'sourceColumn: {col}\n', f"sourceColumn: {col.replace('DateKey', 'PeriodKey')}\n").replace(f'"{col}"', f"\"{col.replace('DateKey', 'PeriodKey')}\"")
+            p.write_text(t, encoding='utf-8')
+    core = _variant('v08-plain', edit)
+    checks = TMP / 'v08-plain-checks.json'
+    run(S / 'run_structural_checks.py', core, ROOT / 'rules', checks)
+    c, by = load(core), _results(checks)
+    assert c['summary']['unresolved_relationships'] == 0, 'the edited fixture no longer resolves'
+    assert not by.get('MOD-002'), [r['message'] for r in by['MOD-002']]
+    unmarked = _variant('v08-unmarked', _edit_file('Finance.SemanticModel/definition/tables/DimDate.tmdl', '\tdataCategory: Time\n', ''))
+    run(S / 'run_structural_checks.py', unmarked, ROOT / 'rules', TMP / 'v08-unmarked-checks.json')
+    assert _results(TMP / 'v08-unmarked-checks.json').get('MOD-002'), 'MOD-002 no longer fires where time intelligence is used and no date table is marked'
+    roles = {t['name']: t['role_by_topology']['value'] for t in load(CORE)['tables']}
+    assert roles['BridgeSecurity'] == 'bridge' and roles['FactBudget'] == 'fact' and roles['FactGL'] == 'fact', roles
+    sys.path.insert(0, str(S))
+    import run_structural_checks as rsc
+    names = ['fct_Sales', 'fct_Budget', 'dim_Date', 'dim_Account', 'ctl_Totals', 'bridge_Org', 'hr_People', '_Measures']
+    fake = {'tables': [{'id': f't{i}', 'name': n, 'is_hidden': False, 'evidence': []} for i, n in enumerate(names)], 'columns': [], 'measures': [{'id': 'm1', 'table_id': 't7', 'name': 'Total'}]}
+    ctx = type('Ctx', (), {'core': fake, 'measures': fake['measures']})()
+    rule = {'id': 'NAV-001', 'name': 'n', 'default_severity': 'info', 'severity': 'info', 'result_type': 'OBSERVED', 'authority': 'a', 'interpretation': 'i', 'family': 'NAV', 'tier': 3}
+    assert rsc.h_table_naming_consistency(ctx, rule) == [], 'fct_, dim_, ctl_ and bridge_ are one convention, and a measure table is outside it'
+    fake['tables'].append({'id': 't9', 'name': 'DimCustomer', 'is_hidden': False, 'evidence': []})
+    mixed = rsc.h_table_naming_consistency(ctx, rule)
+    assert len(mixed) == 1 and mixed[0]['message'].endswith('breaking it: DimCustomer'), mixed
+
+
+@case('validator and renderers: a findings file that is a bare list is read; evidence under handover/ and guide/ is accepted')
+def t_v08_findings_list():
+    c = load(CORE)
+    p = TMP / 'list.json'
+    f = _finding(c)
+    p.write_text(json.dumps([f]), encoding='utf-8')
+    r = run(S / 'validate_review_outputs.py', p, '--evidence-core', CORE, '--manifest', PK / 'manifest.json')
+    assert r.returncode == 0, r.stdout + r.stderr
+    p2 = TMP / 'list2.json'
+    p2.write_text(json.dumps([_finding(c, evidence_basis='INFERRED', supporting_evidence_refs=[{'file': 'handover/handover.json', 'locator': 'dead_objects'}, {'file': 'guide/guide-content.json', 'locator': 'security'}])]), encoding='utf-8')
+    r = run(S / 'validate_review_outputs.py', p2, '--evidence-core', CORE, '--manifest', PK / 'manifest.json')
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = TMP / 'check-list.md'
+    r = run(S / 'render_check_report.py', CORE, CHECKS, out, '--handover', TMP / 'handover', '--maps', MAPS, '--findings', p)
+    assert r.returncode == 0 and 'REL-001-03' in out.read_text(encoding='utf-8'), r.stderr
+
+
+@case('long lists: reports show the first rows and name the CSV; --max-rows 0 prints everything')
+def t_v08_capped():
+    a, b = TMP / 'capped.md', TMP / 'uncapped.md'
+    run(S / 'render_understand_report.py', CORE, CHECKS, a, '--handover', TMP / 'handover', '--maps', MAPS, '--max-rows', '3')
+    run(S / 'render_understand_report.py', CORE, CHECKS, b, '--handover', TMP / 'handover', '--maps', MAPS, '--max-rows', '0')
+    ta, tb = a.read_text(encoding='utf-8'), b.read_text(encoding='utf-8')
+    assert '_Showing 3 of 8. The full list is `data/measures.csv`' in ta and '`data/trust-ladder.csv`' in ta and '`data/glossary.csv`' in ta, [l for l in ta.splitlines() if 'Showing' in l]
+    assert 'Showing' not in tb and len(tb.splitlines()) > len(ta.splitlines())
+    assert 'UNDEFINED means the measure has no description and no test in this pack. It does not mean the number is wrong' in tb
+
+
+@case('handover guide: one page with a diagram per subject area and a security view, text kept across runs, lists as CSV, no values or paths')
+def t_v08_guide():
+    import csv as _csv
+    v = _v08()
+    out = TMP / 'v08-guide'
+    r = run(S / 'build_handover_guide.py', v['core'], v['checks'], out, '--handover', v['hand'])
+    assert r.returncode == 0, r.stderr
+    info = json.loads(r.stdout.strip().splitlines()[-1])
+    assert info['subject_areas'] == 1 and info['diagrams'] == 3 and set(info['reviewer_text_still_to_write']) == {'purpose', 'conventions', 'business_rules', 'operating_notes', 'judgement'}, info
+    page = (out / 'handover-guide.html').read_text(encoding='utf-8')
+    assert page.count('<svg') == 2 and 'http://' not in page.replace('http://www.w3.org/2000/svg', '') and '<script' not in page and 'src=' not in page, 'the page must stand alone'
+    for needle in ('The solution at a glance', 'The data model', 'How the numbers are calculated', 'The report pages', 'Security as built', 'Where the data comes from', 'Business rules held in the model',
+                   'Refresh and build order', 'What to touch with care', 'What can be trusted', 'Open items from the review', 'To be written by the reviewer'):
+        assert needle in page, needle
+    area = (out / 'diagrams' / 'subject-area-1.svg').read_text(encoding='utf-8')
+    assert area.startswith('<svg') and all(n in area for n in ('FactGL', 'FactBudget', 'DimAccount', 'DimDate', 'via BridgeSecurity', 'journal-line (from the', 'both ways', 'inactive relationship')), 'subject-area diagram is missing a table or a mark'
+    assert 'one row per' not in area, 'the diagram must not guess a grain from the keys'
+    sec = (out / 'diagrams' / 'security.svg').read_text(encoding='utf-8')
+    assert all(n in sec for n in ('Account security', 'ROW FILTER ON THE TABLE', 'REACHED THROUGH RELATIONSHIPS', 'NOT REACHED BY ANY ROW FILTER', 'GL Summary ▲')), 'security view is incomplete'
+    content = load(out / 'guide-content.json')
+    s = content['derived']['security']
+    st = {t['table']: t for t in s['tables']}
+    assert st['DimAccount']['filtered_by'] == ['Account security'] and st['FactGL']['reached_from'] == ['DimAccount'] and st['GL Summary']['built_from_secured'] and not st['DimDate']['reached_from'], st
+    assert 'Time Intelligence' not in st and s['facts_unreached'] == [] and s['volatile'] == ['TODAY'], (s['facts_unreached'], s['volatile'])
+    assert 'not reached, built from restricted tables' in page and 'access is decided on the day of the query' in page
+    order = {x['table']: x for x in content['derived']['build_order']['calculated']}
+    assert order['Account Lookup']['built_from'] == ['Legacy Mapping'] and order['Open Periods']['volatile'] == ['TODAY'] and order['GL Summary']['step'] == 1, order
+    assert {t['table'] for t in content['tables_not_drawn']} >= {'Time Intelligence', 'GL Summary', 'Legacy Mapping'} and 'FactGL' not in {t['table'] for t in content['tables_not_drawn']}
+    # the reviewer's text and grouping survive a rebuild; derived facts are rebuilt
+    content['prose']['purpose'] = 'Monthly management accounts for the finance team.\n\n- Actuals against budget\n- By account'
+    content['tables']['FactBudget']['grain'] = 'one row per account per month'
+    content['subject_areas'] = [{'title': 'Ledger only', 'facts': ['FactGL'], 'grouping': 'REVIEWER'}]
+    content['derived']['counts']['tables'] = 999
+    (out / 'guide-content.json').write_text(json.dumps(content), encoding='utf-8')
+    r = run(S / 'build_handover_guide.py', v['core'], v['checks'], out, '--handover', v['hand'], '--content', out / 'guide-content.json', '--title', 'Finance handover')
+    info = json.loads(r.stdout.strip().splitlines()[-1])
+    page = (out / 'handover-guide.html').read_text(encoding='utf-8')
+    again = load(out / 'guide-content.json')
+    assert info['subject_areas'] == 2 and 'purpose' not in info['reviewer_text_still_to_write'], info
+    assert [a['title'] for a in again['subject_areas']][0] == 'Ledger only' and again['subject_areas'][0]['grouping'] == 'REVIEWER' and again['subject_areas'][1]['facts'] == ['FactBudget']
+    assert '<h1>Finance handover</h1>' in page and '<li>Actuals against budget</li>' in page and 'grouped by the reviewer' in page and 'one row per account per month' in page
+    assert again['derived']['counts']['tables'] != 999 and '<b>999</b>' not in page
+    # the lists
+    files = {p.name for p in (out / 'data').glob('*.csv')}
+    assert files == {'tables.csv', 'columns.csv', 'relationships.csv', 'measures.csv', 'calculated-columns.csv', 'dependencies.csv', 'queries.csv', 'visuals.csv', 'hard-coded-values.csv', 'glossary.csv',
+                     'trust-ladder.csv', 'dead-objects.csv', 'change-impact.csv', 'rename-map.csv'}, files
+    with (out / 'data' / 'measures.csv').open(encoding='utf-8-sig', newline='') as fh:
+        rows = list(_csv.DictReader(fh))
+    assert len(rows) == 9 and next(x for x in rows if x['measure'] == 'Total Amount')['trust_rung'] == 'DEFINED'
+    with (out / 'data' / 'tables.csv').open(encoding='utf-8-sig', newline='') as fh:
+        trows = {x['table']: x for x in _csv.DictReader(fh)}
+    assert trows['FactGL']['row_level_security'] == 'filtered through DimAccount' and trows['GL Summary']['row_level_security'] == 'no row filter reaches it' and trows['GL Summary']['calculated'] == 'yes'
+    # nothing the reader is not meant to see
+    everything = page + json.dumps(again) + ''.join(p.read_text(encoding='utf-8') for p in (out / 'diagrams').glob('*.svg'))
+    for secret in ('FY24', 'C:\\\\', '@example.com'):
+        assert secret not in everything, secret
+
+
+@case('handover guide: works from a .bim with no report, no roles and no handover run, and a cell that starts like a formula is kept as text')
+def t_v08_guide_minimal():
+    import csv as _csv
+    out = TMP / 'v08-guide-bim'
+    c = load(TMP / 'bim-core.json')
+    c['roles'] = []
+    c['measures'][0]['description'] = '=HYPERLINK("http://example.invalid","x")'
+    p = TMP / 'v08-bim-core.json'
+    p.write_text(json.dumps(c), encoding='utf-8')
+    r = run(S / 'build_handover_guide.py', p, TMP / 'bim-checks.json', out)
+    assert r.returncode == 0, r.stderr
+    page = (out / 'handover-guide.html').read_text(encoding='utf-8')
+    assert 'No security role is defined. Every reader of the model sees every row.' in page and 'No report was supplied.' in page and 'Change impact was not supplied' in page
+    assert not (out / 'diagrams' / 'security.svg').exists() and page.count('<svg') == len([p for p in (out / 'diagrams').glob('*.svg') if not p.name.endswith('-detail.svg')]) >= 1
+    with (out / 'data' / 'measures.csv').open(encoding='utf-8-sig', newline='') as fh:
+        rows = list(_csv.DictReader(fh))
+    assert any(x['description'].startswith("'=HYPERLINK") for x in rows), [x['description'] for x in rows][:3]
+    assert not (out / 'data' / 'glossary.csv').exists()
+
+
+VERBATIM_ONLY = ('finance-sql.internal', 'contoso.sharepoint.com', 'USERPRINCIPALNAME', 'SUMMARIZE(FactGL', 'Table.SelectRows', '"Positive"')
+
+
+@case('code companion: every object is a file copied as written, indexed with a hash, and brought together on one page')
+def t_v09_code():
+    import csv as _csv, hashlib, zipfile
+    v = _v08()
+    out = TMP / 'v09-guide'
+    r = run(S / 'build_handover_guide.py', v['core'], v['checks'], out, '--handover', v['hand'], '--zip')
+    assert r.returncode == 0, r.stderr
+    info = json.loads(r.stdout.strip().splitlines()[-1])
+    c = load(v['core'])
+    code = out / 'code'
+    files = sorted(p for p in code.rglob('*') if p.suffix in ('.dax', '.m'))
+    assert info['code']['files'] == len(files) == 29 and info['code']['by_kind']['measure'] == 9 and info['code']['by_kind']['role filter'] == 2, info['code']
+    for m in c['measures']:
+        hit = [p for p in files if p.parent.parent.name == 'measures' and p.stem == m['name']]
+        assert len(hit) == 1, m['name']
+        text = hit[0].read_text(encoding='utf-8')
+        assert text.startswith(f"// Measure: {m['name']}") and text.endswith('\n\n' + m['expression'].rstrip() + '\n'), hit[0]
+    assert '"finance-sql.internal" meta' in (code / 'power-query' / 'parameters' / 'ServerName.m').read_text(encoding='utf-8')
+    assert 'DimUser[UPN] = USERPRINCIPALNAME()' in (code / 'roles' / 'Account security.DimUser.dax').read_text(encoding='utf-8')
+    assert (code / 'calculated-columns' / 'FactGL.Amount Band.dax').exists() and (code / 'power-query' / 'staging' / 'GL Staging.m').exists() and (code / 'report-measures' / 'Spend in thousands.dax').exists()
+    with (code / 'index.csv').open(encoding='utf-8-sig', newline='') as fh:
+        idx = list(_csv.DictReader(fh))
+    assert len(idx) == len(files) and {x['file'] for x in idx} == {str(p.relative_to(code)).replace('\\', '/') for p in files}
+    total = next(x for x in idx if x['kind'] == 'measure' and x['object'] == 'Total Amount')
+    assert total['text_hash'] == hashlib.sha256(b'SUM(FactGL[Amount])').hexdigest()[:12] and total['as_built_at'].endswith('FactGL.tmdl line 6'), total
+    page = (code / 'technical-reference.html').read_text(encoding='utf-8')
+    assert all(f'id="{x}"' in page for x in 'abcdefghijkl') and '<script' not in page and page.count('<svg') == 1
+    for needle in ('Treat this page as you treat the Power BI project', 'SUM(FactGL[Amount])', 'Sql.Database(ServerName, DatabaseName)', 'DimUser[UPN] = USERPRINCIPALNAME()', 'Sum of FactGL[Amount]',
+                   'described, not tested', '5: Amount PY, Amount YTD, Net Check, Variance %, Variance vs Budget', 'Removed Errors', 'Chart of accounts', 'key DateKey'):
+        assert needle in page, needle
+    assert 'README.txt' in {p.name for p in code.iterdir()} and 'Do not paste these files into a chat' in (code / 'README.txt').read_text(encoding='utf-8')
+    with zipfile.ZipFile(out / 'handover-pack.zip') as z:
+        names = set(z.namelist())
+    assert {'handover-pack/handover-guide.html', 'handover-pack/code/index.csv', 'handover-pack/data/measures.csv', 'handover-pack/diagrams/security.svg'} <= names and not any(n.endswith('.zip') for n in names)
+    detail = (out / 'diagrams' / 'subject-area-1-detail.svg').read_text(encoding='utf-8')
+    assert all(n in detail for n in ('keys and cardinality', 'key DateKey', 'PostingDateKey', '*:1 inactive', '*:1 both ways')), 'detailed diagram is missing a key, a cardinality or a state'
+
+
+@case('the boundary: code is reproduced under code/ and nowhere else; guide, lists, diagrams, reports, maps and rule messages carry no address or filter text')
+def t_v09_boundary():
+    import csv as _csv
+    v = _v08()
+    out = TMP / 'v09-guide'
+    guide = (out / 'handover-guide.html').read_text(encoding='utf-8')
+    assert 'code/technical-reference.html' in guide and 'This guide can be shared without it' in guide and 'a fixed address written in the query' in guide
+    outside = {'guide': guide, 'content': (out / 'guide-content.json').read_text(encoding='utf-8')}
+    outside.update({p.name: p.read_text(encoding='utf-8') for p in list((out / 'data').glob('*.csv')) + list((out / 'diagrams').glob('*.svg'))})
+    rep, und, maps = TMP / 'v09-check.md', TMP / 'v09-understand.md', TMP / 'v09-maps'
+    run(S / 'generate_maps.py', v['core'], maps)
+    run(S / 'render_check_report.py', v['core'], v['checks'], rep, '--handover', v['hand'], '--maps', maps)
+    run(S / 'render_understand_report.py', v['core'], v['checks'], und, '--handover', v['hand'], '--maps', maps)
+    outside.update({'check report': rep.read_text(encoding='utf-8'), 'understand report': und.read_text(encoding='utf-8'), 'rule results': v['checks'].read_text(encoding='utf-8'),
+                    'handover.md': (v['hand'] / 'handover.md').read_text(encoding='utf-8')})
+    outside.update({p.name: p.read_text(encoding='utf-8') for p in maps.iterdir() if p.is_file()})
+    for where, text in outside.items():
+        for token in VERBATIM_ONLY:
+            assert token not in text, f'{token} is reproduced in {where}'
+    assert 'SharePoint.Files (a fixed address written in the query)' in outside['check report'] and '| Account security | read | DimUser, DimAccount | `code/roles/` |' in outside['check report']
+    assert 'Sql.Database (parameter ServerName)' in outside['query-lineage.mmd']
+    import run_structural_checks as rsc
+    ctx = type('Ctx', (), {'core': {'sources': [{'id': 's1', 'connector': 'Sql.Database', 'first_argument': '"srv-prod-01"', 'evidence': [], 'used_by_query_ids': []}]}})()
+    msg = rsc.h_literal_connection(ctx, {'id': 'GOV-00X', 'name': 'n', 'default_severity': 'review', 'severity': 'review', 'result_type': 'OBSERVED', 'authority': 'a', 'interpretation': 'i', 'family': 'GOV', 'tier': 3})
+    assert len(msg) == 1 and 'srv-prod-01' not in json.dumps(msg) and 'a server name written into the query' in msg[0]['message'], msg
+    # where rules are written into the code: counts and files, never the values
+    with (out / 'data' / 'hard-coded-values.csv').open(encoding='utf-8-sig', newline='') as fh:
+        hc = {x['object']: x for x in _csv.DictReader(fh)}
+    assert hc['FactGL[Amount Band]']['branches'] == '1' and hc['FactGL[Amount Band]']['code_file'] == 'code/calculated-columns/FactGL.Amount Band.dax', hc.get('FactGL[Amount Band]')
+    assert hc['GL Staging']['row_filter_steps'] == '1' and int(hc['Account security on DimAccount']['fixed_dates']) == 1
+    with (out / 'data' / 'dependencies.csv').open(encoding='utf-8-sig', newline='') as fh:
+        deps = {(x['object_kind'], x['object'], x['depends_on']) for x in _csv.DictReader(fh)}
+    assert ('measure', 'Amount YTD', '[Total Amount]') in deps and ('calculated table', 'GL Summary', 'FactGL') in deps and ('role', 'Account security', 'DimUser[UPN]') in deps, sorted(deps)[:8]
+    with (out / 'data' / 'measures.csv').open(encoding='utf-8-sig', newline='') as fh:
+        rows = list(_csv.DictReader(fh))
+    assert 'expression' not in rows[0] and next(x for x in rows if x['measure'] == 'Total Amount')['code_file'] == 'code/measures/Finance/Total Amount.dax'
+    # --no-code: the guide, diagrams and lists alone
+    bare = TMP / 'v09-guide-bare'
+    r = run(S / 'build_handover_guide.py', v['core'], v['checks'], bare, '--handover', v['hand'], '--no-code', '--zip')
+    info = json.loads(r.stdout.strip().splitlines()[-1])
+    assert info['code'] == 'not written' and not (bare / 'code').exists() and not (bare / 'data' / 'hard-coded-values.csv').exists()
+    assert 'technical-reference' not in (bare / 'handover-guide.html').read_text(encoding='utf-8')
+    import zipfile
+    with zipfile.ZipFile(bare / 'handover-pack.zip') as z:
+        assert not any('/code/' in n for n in z.namelist())
+
+
+@case('code companion: object names cannot escape the folder, colliding names get their own files, and counts read code not comments')
+def t_v09_units():
+    import build_technical_reference as tr
+    for bad in ('..\\..\\evil', '../../etc/passwd', 'a/b:c*?"<>|', '...', '', 'CON\x00'):
+        s = tr.safe(bad)
+        assert s and '/' not in s and '\\' not in s and not s.startswith('.') and '\x00' not in s, repr(s)
+    core = {'tables': [], 'measures': [{'id': 'm1', 'name': 'Sales', 'table': 'T', 'expression': 'SUM(T[A])', 'display_folder': None, 'evidence': []},
+                                       {'id': 'm2', 'name': 'sales', 'table': 'T', 'expression': 'SUM(T[B])', 'display_folder': None, 'evidence': []},
+                                       {'id': 'm3', 'name': 'Empty', 'table': 'T', 'expression': '  ', 'display_folder': '..\\up', 'evidence': []}]}
+    objs = tr.collect(core)
+    assert len(objs) == 2 and len({o['file'].lower() for o in objs}) == 2 and all(o['file'].startswith('measures/') and '..' not in o['file'] for o in objs), [o['file'] for o in objs]
+    w = tr.written_in('IF([Region] = "North", "High", "Low") // IF([x] = "y", 1, 2)', 'DAX')
+    assert w['text_comparisons'] == 1 and w['branches'] == 1, w
+    assert tr.written_in('CALCULATE([M], T[Code] IN {"a", "b", "c"}, T[Amount] > 10000, T[Flag] = 1)', 'DAX') | {'total': 0} == {'text_comparisons': 0, 'list_items': 3, 'branches': 0, 'number_comparisons': 1, 'fixed_dates': 0, 'replace_steps': 0, 'row_filter_steps': 0, 'inline_tables': 0, 'total': 0}
+    m = tr.written_in('let\n  Source = Sql.Database(S, D),\n  T = Source{[Schema="dbo",Item="GL"]}[Data],\n  #"Kept Rows" = Table.SelectRows(T, each [Status] = "Open" and [Posted] >= #date(2024, 4, 1))\nin\n  #"Kept Rows"', 'M')
+    assert m['text_comparisons'] == 1 and m['row_filter_steps'] == 1 and m['fixed_dates'] == 1, m
+    assert tr.step_names('let\n  Source = Sql.Database(S, D),\n  #"Kept Rows" = Table.SelectRows(Source, each [A] = "x"),\n  Final = #"Kept Rows"\nin\n  Final') == ['Source', 'Kept Rows', 'Final']
+    core = load(_v08()['core'])
+    core['intake'] = {**(core.get('intake') or {}), 'status': 'BLOCKED'}
+    p = TMP / 'v09-blocked-core.json'
+    p.write_text(json.dumps(core), encoding='utf-8')
+    r = run(S / 'build_technical_reference.py', p, TMP / 'v09-blocked', check=False)
+    assert r.returncode != 0 and 'Refusing to copy code' in (r.stderr + r.stdout) and not list((TMP / 'v09-blocked').rglob('*.dax')), r.stderr[-300:]
+    core['intake']['status'] = 'READY'
+    core['sources'].append({'id': 'source:df', 'model_id': core['models'][0]['id'], 'name': 'PowerPlatform.Dataflows(null)', 'connector': 'PowerPlatform.Dataflows', 'first_argument': 'null', 'argument_is_parameter': False,
+                            'used_by_query_ids': [], 'basis': 'DERIVED', 'evidence': []})
+    p.write_text(json.dumps(core), encoding='utf-8')
+    out = TMP / 'v09-dataflow'
+    run(S / 'build_handover_guide.py', p, _v08()['checks'], out)
+    assert '1 source is a dataflow' in (out / 'handover-guide.html').read_text(encoding='utf-8') and '1 source is a dataflow' in (out / 'code' / 'technical-reference.html').read_text(encoding='utf-8')
+
+
 @case('self-check: the smoke test shipped in the installed package passes and names the version')
 def t_self_check():
     r = run(S / 'self_check.py')
     assert r.returncode == 0, r.stdout + r.stderr
-    assert 'Self-check passed.' in r.stdout and r.stdout.count('PASS  ') == 9 and 'FAIL' not in r.stdout, r.stdout
+    assert 'Self-check passed.' in r.stdout and r.stdout.count('PASS  ') == 10 and 'FAIL' not in r.stdout, r.stdout
     assert (ROOT / 'VERSION').read_text(encoding='utf-8').strip() in r.stdout.splitlines()[0]
 
 

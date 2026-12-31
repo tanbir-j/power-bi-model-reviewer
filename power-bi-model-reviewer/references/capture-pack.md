@@ -17,6 +17,8 @@ Queries the client runs against their own model, in DAX query view in Power BI D
 
 The tests query is generated from the evidence core by `scripts/generate_capture_tests.py`, so it is specific to the model: one orphan-key check and one blank-key check per relationship, one uniqueness check per one-side key, one gap check per date table, and a control-total template to complete by hand. Run it as a second round after the metadata round and export as tests.csv.
 
+The query is one evaluation that returns one row per test with `test_id`, `subject`, `kind`, `result`, `expected` and `status`. `kind` is `TEST` (the result must equal the expected value: PASS or FAIL), `REVIEW` (a non-zero result needs a person to read it, such as blank keys on a fact) or `INVENTORY` (a count recorded for the file, such as rows per table, with no pass or fail). Orphan checks compare distinct keys, so they do not scan the fact row by row. `--only <table>` limits the query to the tests that touch one table, for a model too large to test in one run.
+
 Older Desktop builds without `INFO.VIEW.*` can supply the same information from DAX Studio (`SELECT * FROM $SYSTEM.TMSCHEMA_TABLES`, `TMSCHEMA_COLUMNS`, `TMSCHEMA_MEASURES`, `TMSCHEMA_RELATIONSHIPS`) saved under the same file names; the adapter normalises column headers and maps numeric cardinality and direction codes.
 
 ## Workspace access (optional)

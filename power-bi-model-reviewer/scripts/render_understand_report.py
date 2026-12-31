@@ -18,7 +18,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collections import Counter
-from render_check_report import build_check, focus_block, load, names, performance_baseline  # noqa: E402
+import render_check_report as check_report  # noqa: E402
+from render_check_report import build_check, capped, findings_of, focus_block, load, names, performance_baseline  # noqa: E402
 
 
 def demote(md_text, title_line):
@@ -36,7 +37,8 @@ def section_executive(core, checks, hand, cov, lad, pp, bm, findings, focus=None
     summ = core.get('summary', {})
     model = (core.get('models') or [{}])[0]
     md = ['\n## Executive assessment\n']
-    structural = [f"{by_rule[r]} {rule_name[r].lower()}" for r in ('REL-004', 'REL-005', 'MOD-008') if by_rule.get(r)]
+    # tables that share a shape (MOD-008) are a question about conformance, never on their own a reason to remodel
+    structural = [f"{by_rule[r]} {rule_name[r].lower()}" for r in ('REL-004', 'REL-005') if by_rule.get(r)]
     tier1 = [r for r in results if r.get('tier') == 1]
     if summ.get('unresolved_relationships'):
         disp, why = 'Investigate', f"{summ['unresolved_relationships']} relationship(s) point at tables that were not supplied, so the model cannot be judged as a whole yet"
@@ -114,7 +116,7 @@ def section_executive(core, checks, hand, cov, lad, pp, bm, findings, focus=None
     if focus and focus.get('status') == 'OK':
         vis = [p for p in focus['pages'] if not p['hidden']]
         served = [p for p in vis if p['serves']]
-        first = [f"{f['visual']} on {f['page']}" for f in focus['focus']]
+        first = [f"{f.get('label') or f['visual']} on {f['page']}" for f in focus['focus']]
         parts = []
         if cov:
             parts.append(f"{len(served)} of {len(vis)} visible page(s) carry a measure matched to a stated requirement")
@@ -167,22 +169,24 @@ def section_handover(core, hand, nm):
     md.append('\n### Glossary\n')
     md.append('_Derived meaning comes from the expression where the pattern is recognisable. Plain English and accountable role are filled by the reviewer and the client; every row is INFERRED until an owner confirms it._\n')
     md.append('| Measure | Table | Folder | Format | Derived meaning | Plain English | Accountable role | Used in |\n|---|---|---|---|---|---|---|---|')
-    for g in hand.get('glossary_stubs', []):
-        md.append(f"| {g['name']} | {g['table']} | {g['display_folder'] or '-'} | {g['format_string'] or '-'} | {g['derived_meaning'] or '-'} | {g.get('plain_english') or (g['description'] or '_to write_')} | {g.get('accountable_role') or '_to confirm_'} | {', '.join(g['used_in']) or '-'} |")
+    md += capped((f"| {g['name']} | {g['table']} | {g['display_folder'] or '-'} | {g['format_string'] or '-'} | {g['derived_meaning'] or '-'} | {g.get('plain_english') or (g['description'] or '_to write_')} | {g.get('accountable_role') or '_to confirm_'} | {', '.join(g['used_in']) or '-'} |"
+                  for g in hand.get('glossary_stubs', [])), 'glossary.csv')
     md.append('\n### Trust ladder\n')
     counts = {}
     for l in hand.get('trust_ladder', []):
         counts[l['rung']] = counts.get(l['rung'], 0) + 1
-    md.append('Rungs: ' + ', '.join(f"{r} {counts.get(r, 0)}" for r in ('UNDEFINED', 'DEFINED', 'TESTED', 'RECONCILED', 'OWNED')) + '. What can be trusted is what has been defined, tested and reconciled; the rest is what the builder believed.\n')
+    md.append('Rungs: ' + ', '.join(f"{r} {counts.get(r, 0)}" for r in ('UNDEFINED', 'DEFINED', 'TESTED', 'RECONCILED', 'OWNED')) + '. What can be trusted is what has been defined, tested and reconciled; the rest is what the builder believed. '
+              'UNDEFINED means the measure has no description and no test in this pack. It does not mean the number is wrong: evidence held elsewhere, such as release tests or a reconciliation file, moves a measure up once it is supplied.\n')
     md.append('| Measure | Rung | Tests | Control totals passed |\n|---|---|---|---|')
-    for l in hand.get('trust_ladder', []):
-        md.append(f"| {l['name']} | {l['rung']} | {', '.join(l['tests']) or '-'} | {', '.join(l['control_totals_passed']) or '-'} |")
+    order = {'OWNED': 0, 'RECONCILED': 1, 'TESTED': 2, 'DEFINED': 3, 'UNDEFINED': 4}
+    md += capped((f"| {l['name']} | {l['rung']} | {', '.join(l['tests']) or '-'} | {', '.join(l['control_totals_passed']) or '-'} |"
+                  for l in sorted(hand.get('trust_ladder', []), key=lambda l: order.get(l['rung'], 9))), 'trust-ladder.csv')
     md.append('\n### Dead objects\n')
     dead = hand.get('dead_objects', [])
     md.append((f"{len(dead)} object(s) unused in the supplied evidence. " if dead else 'None found. ') + hand.get('caveat', '') + ' Confirm against the workspace lineage view before retiring anything. Retire in two steps: hide the object, leave it for a full reporting cycle, then remove it.\n')
     if dead:
         md.append('| Kind | Object | Hidden | Reason |\n|---|---|---|---|')
-        md += [f"| {d['kind']} | {d['name']} | {'yes' if d['hidden'] else 'no'} | {d['reason']} |" for d in dead]
+        md += capped((f"| {d['kind']} | {d['name']} | {'yes' if d['hidden'] else 'no'} | {d['reason']} |" for d in dead), 'dead-objects.csv')
     md.append('\n### Change impact\n')
     md.append('What breaks if you change it, largest first. Remove radius counts direct references plus transitive dependent measures; a lower bound from the supplied evidence.\n')
     md.append('| Kind | Object | Direct references | Transitive measures | Rename radius | Remove radius |\n|---|---|---|---|---|---|')
@@ -285,12 +289,14 @@ def main():
     ap.add_argument('--diff')
     ap.add_argument('--focus', help='directory from build_visual_focus.py')
     ap.add_argument('--posture', default='client-engagement')
+    ap.add_argument('--max-rows', type=int, default=check_report.MAX_ROWS, help='rows shown of each long list before pointing at its CSV file; 0 shows everything')
     args = ap.parse_args()
+    check_report.MAX_ROWS = args.max_rows
     core = load(args.core)
     checks = load(args.checks) or {'results': []}
     hand = load(Path(args.handover) / 'handover.json') or {}
     bus_md = (Path(args.maps) / 'bus-matrix.md').read_text(encoding='utf-8') if args.maps and (Path(args.maps) / 'bus-matrix.md').exists() else None
-    findings = (load(args.findings) or {}).get('findings') if args.findings else None
+    findings = findings_of(load(args.findings)) if args.findings else None
     cov = load(Path(args.coverage) / 'coverage.json') if args.coverage else None
     cov_md = (Path(args.coverage) / 'coverage.md').read_text(encoding='utf-8') if args.coverage and (Path(args.coverage) / 'coverage.md').exists() else None
     lad = load(Path(args.ladders) / 'ladders.json') if args.ladders else None

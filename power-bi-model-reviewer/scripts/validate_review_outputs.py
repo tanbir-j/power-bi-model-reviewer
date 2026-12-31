@@ -81,7 +81,7 @@ def main():
     args = ap.parse_args()
     errs = []
     data = json.loads(Path(args.findings).read_text(encoding='utf-8'))
-    findings = data.get('findings', data if isinstance(data, list) else [])
+    findings = data if isinstance(data, list) else data.get('findings', [])
     schema = json.loads(Path(args.schema).read_text(encoding='utf-8'))
     core = json.loads(Path(args.evidence_core).read_text(encoding='utf-8'))
     if Path(args.core_schema).exists():
@@ -133,7 +133,7 @@ def main():
             if not fn:
                 continue
             base = fn.split('#')[0]
-            known = base in files or any(base.startswith(prefix) for prefix in ('maps/', 'capture/', 'imports/', 'renders/'))
+            known = base in files or any(base.startswith(prefix) for prefix in ('maps/', 'capture/', 'imports/', 'renders/', 'handover/', 'coverage/', 'ladders/', 'passport/', 'focus/', 'diff/', 'guide/', 'checks'))
             if not known:
                 errs.append(f'{tag}: evidence file {fn} is not in the evidence core or intake manifest')
             best_cov = max(best_cov, file_coverage.get(base, 0))

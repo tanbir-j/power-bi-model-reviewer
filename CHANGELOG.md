@@ -5,6 +5,82 @@
 - Prepare private GitHub repository structure.
 - Add repository security and contribution guidance.
 
+## 0.9.0
+
+The handover pack becomes three documents: how the model works, what is built, and what the review found.
+
+Code companion and technical reference
+
+- `scripts/build_technical_reference.py`, called by `build_handover_guide.py`, writes `code/`: one file for each measure, calculated column, calculated table, calculation item, role filter, report-level measure and Power Query query. Each is the expression as it stands in the model definition, with a comment naming the object, where it was read and a hash of its text.
+- `code/index.csv` lists every object, its file and its hash, so a later release can show what changed.
+- `code/technical-reference.html`: data dictionary, relationships with a detailed diagram, sources and parameters, every query and measure with its code, row-level security, where rules and values are written into the code, pages, tests and dependencies. Built by script; nothing is reconstructed or summarised.
+- `--no-code` leaves the folder out. `--zip` writes the whole pack as one file.
+
+The boundary
+
+- `code/` is where the client's code is reproduced. (Two generated files a client runs or builds from also carry DAX: `equivalence-tests.dax` and the target-design TMDL stubs.) The guide, the lists, the diagrams, the Markdown reports, the maps and rule results no longer print source addresses, parameter values or role filter text: a source is named by its connector and the kind of argument, and a role by the tables it filters. Before this release the report appendix and the lineage map printed addresses and filter text, and one rule message quoted a server name.
+- `data/measures.csv` gives the code file for each measure in place of its expression.
+- The script refuses an evidence core whose intake is not `READY`. Object names are not trusted as file paths.
+
+Also
+
+- A detailed variant of each subject-area diagram: the key, cardinality and state of every relationship.
+- `data/dependencies.csv` (one row per dependency), `data/calculated-columns.csv` and `data/hard-coded-values.csv` (counts of places where a classification, threshold, list or date is written into the code, never the values).
+- The guide lists the objects with the most rules written into their code, under business rules.
+- Where a source is a dataflow, the guide and the reference say that lineage stops at the dataflow boundary. Reading dataflow exports is not yet supported.
+- `measure_notes` in `guide-content.json`: one line from the reviewer on the measures most others read.
+
+- Regression suite: 66 cases.
+
+Known limits
+
+- Unused objects are candidates, never instructions. References are read from measures, calculated columns, calculated tables, calculation items, role filters, visuals, filters and bookmarks. They are not yet read from dynamic format strings, KPI definitions or detail rows expressions, and reports that were not supplied are invisible. Confirm before removing anything.
+- Object-level security is not read. Row-level security is: where each filter sits, what it reaches through relationships, and which workspace roles bypass it.
+- The capture tests do not record whose identity they ran under. A control total that passes for a workspace admin is not one a restricted reader can reproduce.
+- In the handover guide, the source shown for a fact table can be a query the script reads for enrichment, not the query it starts from. Check it against the table's script in the code companion.
+- Power Query functions and parameters can be counted as staging queries in the guide's overview. The code is all present; the labels are wrong.
+- The detailed diagrams shorten long key names.
+- Dataflow definitions are not read. Lineage stops where the model reads the dataflow.
+- The rewritten capture tests and the equivalence tests have had little use against live models. Read the first results with care.
+
+## 0.8.0
+
+The first run on a real model asked for two things: a document a person can hand over, and fewer false alarms.
+
+Handover guide
+
+- `scripts/build_handover_guide.py` writes one self-contained HTML page that explains how the model works: the solution at a glance, the data model, how the numbers are calculated, the report pages, security as built, where the data comes from, business rules, refresh and build order, what to touch with care, what can be trusted and the open items.
+- `scripts/model_diagram.py` draws a diagram per subject area (facts in the centre, the dimensions they share either side, tables reached through a bridge outside) and a security view. Diagrams are inline in the page and saved as SVG files.
+- The guide's content is held once in `guide-content.json`. The reviewer writes five pieces of text and the grain of each fact table there; the script rebuilds everything derived and keeps the text.
+- Full lists go to `data/*.csv`. The Markdown reports show the first 25 rows of each long list and name the file (`--max-rows`).
+- Security reach: which tables a row filter restricts through relationships, and which tables nothing reaches. Derived from the definition, and labelled as such.
+- Grain is shown only where the description or the reviewer states it. The skill no longer infers "one row per key combination".
+
+New rules (65 in total)
+
+- MOD-010: a calculated table that no row filter is on or reaches, built from restricted tables.
+- MOD-011: `TODAY()` or `NOW()` in a calculated table, a calculated column or a role.
+- GOV-012: an object labelled deprecated or legacy that other objects still depend on.
+
+Corrections from the real run
+
+- DAX is read with comments and string literals blanked out. A slash in a comment is no longer a division (DAX-005); `NOT [M]`, `RETURN [M]` and a column made in `ADDCOLUMNS` are no longer missing measures (DAX-004).
+- `formatString: 0` is kept as text, so the evidence core passes its own schema.
+- Unused objects: a table or column that a calculated table, a calculated column or a role depends on is no longer listed.
+- Bridge tables are recognised by shape (two or more parents, no measures, at most one other column), hidden or not.
+- MOD-002 (no marked date table) fires only where time intelligence is used or a relationship joins on a date column. NAV-001 treats `fct_`, `dim_`, `ctl_` and similar prefixes as one convention.
+- The executive assessment no longer proposes a remodel from MOD-008 alone. Ladder suggestions to remove two-way filters or add a date table need the rule that justifies them.
+- The validator and both renderers accept a findings file that is a bare list, and evidence references under `handover/`, `coverage/`, `ladders/`, `passport/`, `focus/`, `diff/` and `guide/`.
+- Visuals are named by a readable label, not an internal identifier.
+- A rule that stops with an error is now reported in the open items and fails the self-check. Before, it was recorded and not shown.
+
+Capture tests
+
+- `generate_capture_tests.py` writes one evaluation that returns one row per test, with a kind (`TEST`, `REVIEW`, `INVENTORY`), a result, an expected value and a status. Orphan checks compare distinct keys. `--only <table>` limits the run.
+- The uniqueness test in earlier versions could only return zero, so it always passed. It now compares the row count with the count of distinct keys. Treat a uniqueness PASS from a 0.7 capture as not run.
+
+- Regression suite: 63 cases.
+
 ## 0.7.3
 
 Packaging only. No change to what the skill does.

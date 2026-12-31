@@ -4,6 +4,10 @@
 
 Answer the inheritor's four questions with evidence: what is this, what can I trust, what breaks if I change it, what is missing. `scripts/derive_handover.py` produces the derivable parts (`handover.json`, `handover.md`); the reviewer writes the narrative and glossary meanings and carries the caveats into every claim.
 
+## Handover guide
+
+The derivations below feed two documents. The handover guide (`references/handover-guide.md`) is the one a person reads: a page with diagrams that explains how the model works. The Markdown report is the evidence pack behind it.
+
 ## Executive assessment
 
 The report opens with one page for the person who signs off the numbers. The renderer derives it; the reviewer adds two or three sentences of judgement and confirms the proposed disposition.

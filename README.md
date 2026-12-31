@@ -24,6 +24,7 @@ Use only in an organisation-approved commercial AI environment. Do not treat inc
 - Governance and quality smells read from metadata
 - Report pages, visuals, bindings and design, with what each page is for and up to three before-and-after sketches
 - Handover: trust ladder, dead objects, change impact
+- Handover pack: a guide with a diagram per subject area and security as built, a technical reference with the model's code as built (one file per object, with a hash), and the full lists as CSV
 - Decision coverage against supplied requirements or a researched benchmark, with provenance on every row
 - Build or source: what can be built from the model now, and which missing data unlocks the most
 - Executive assessment for the person who signs off the numbers
@@ -82,4 +83,15 @@ The hidden-filter, bookmark and workspace-role checks follow ideas in Rien Schee
 
 ## Status
 
-Version 0.7.3. The pipeline passes its regression suite on synthetic fixtures; expect the first real runs to surface TMDL constructs and report patterns the fixtures do not cover.
+Version 0.9.0. The pipeline passes its regression suite on synthetic fixtures. 0.8.0 and 0.9.0 carry the corrections from the first run on a real model; expect further real runs to surface TMDL constructs and report patterns the fixtures do not cover.
+
+### Known limits in 0.9.0
+
+- Unused objects are candidates, never instructions. References are read from measures, calculated columns, calculated tables, calculation items, role filters, visuals, filters and bookmarks. They are not yet read from dynamic format strings, KPI definitions or detail rows expressions, and reports that were not supplied are invisible. Confirm before removing anything.
+- Object-level security is not read. Row-level security is: where each filter sits, what it reaches through relationships, and which workspace roles bypass it.
+- The capture tests do not record whose identity they ran under. A control total that passes for a workspace admin is not one a restricted reader can reproduce.
+- In the handover guide, the source shown for a fact table can be a query the script reads for enrichment, not the query it starts from. Check it against the table's script in the code companion.
+- Power Query functions and parameters can be counted as staging queries in the guide's overview. The code is all present; the labels are wrong.
+- The detailed diagrams shorten long key names.
+- Dataflow definitions are not read. Lineage stops where the model reads the dataflow.
+- The rewritten capture tests and the equivalence tests have had little use against live models. Read the first results with care.

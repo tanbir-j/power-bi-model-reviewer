@@ -2,7 +2,7 @@
   "family": "GOV",
   "name": "Governance and quality smells",
   "tier": 3,
-  "ruleset_version": "2.1.1",
+  "ruleset_version": "2.2.0",
   "rules": [
     {
       "id": "GOV-001",
@@ -108,6 +108,15 @@
       "result_type": "OBSERVED",
       "authority": "Microsoft Learn: Certified Power BI visuals; organisational visuals (power-bi/developer/visuals/power-bi-custom-visuals-certified)",
       "interpretation": "Inventory. Confirm each is certified or approved under the tenant's visual policy, still maintained, and exports and prints as the readers need. An undeclared type is inferred from its name."
+    },
+    {
+      "id": "GOV-012",
+      "name": "Object labelled deprecated or legacy still has dependants",
+      "handler": "deprecated_with_dependants",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Named design principle: a deprecation label must be true, because the next owner will act on it",
+      "interpretation": "Someone who trusts the label and removes the object breaks whatever is built on it. Either correct the label to say what still depends on the object, or move the dependants and then retire it."
     }
   ]
 }

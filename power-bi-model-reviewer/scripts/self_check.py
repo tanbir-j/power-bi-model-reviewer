@@ -75,6 +75,7 @@ def main() -> int:
         k = load(tmp / 'checks.json')
         n = sum(len(load(p)['rules']) for p in sorted((ROOT / 'rules').glob('*.json')))
         assert k['results'], 'no rule results'
+        assert not k['skipped'], 'rules that did not run: ' + ', '.join(f"{x['rule_id']} ({x['reason']})" for x in k['skipped'])
         return f"{n} rules loaded, {len(k['results'])} results"
 
     def maps():
@@ -106,13 +107,22 @@ def main() -> int:
         assert '## Executive assessment' in text or 'Executive assessment' in text, 'report has no executive assessment'
         return f'report rendered, {len(text.splitlines())} lines'
 
+    def guide():
+        run(S / 'build_handover_guide.py', tmp / 'core.json', tmp / 'checks.json', tmp / 'guide', '--handover', tmp / 'handover', '--passport', tmp / 'passport')
+        page = (tmp / 'guide' / 'handover-guide.html').read_text(encoding='utf-8')
+        n = len([p for p in (tmp / 'guide' / 'diagrams').glob('*.svg') if not p.name.endswith('-detail.svg')])
+        assert n and page.count('<svg') == n, 'guide has no diagrams'
+        code = [p for p in (tmp / 'guide' / 'code').rglob('*') if p.suffix in ('.dax', '.m')]
+        assert code and (tmp / 'guide' / 'code' / 'technical-reference.html').exists(), 'code companion was not written'
+        return f"handover guide built, {n} diagram(s), {len(list((tmp / 'guide' / 'data').glob('*.csv')))} data files, {len(code)} code files"
+
     def diff():
         run(S / 'diff_evidence_cores.py', tmp / 'core.json', tmp / 'core.json', tmp / 'diff')
         assert load(tmp / 'diff' / 'diff.json')['breaking'] == []
         return 'diff of a model against itself is empty'
 
     for name, fn in (('intake', intake), ('evidence core', core), ('rules', rules), ('maps', maps), ('handover', handover), ('coverage', coverage),
-                     ('ladders and Passport', passport), ('report', report), ('diff', diff)):
+                     ('ladders and Passport', passport), ('report', report), ('handover guide', guide), ('diff', diff)):
         step(name, fn)
     for status, name, detail in steps:
         print(f'{status}  {name}: {detail}')

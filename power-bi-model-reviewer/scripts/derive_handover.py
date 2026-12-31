@@ -41,16 +41,22 @@ def build_references(core):
         for d in m.get('table_dependencies', []):
             refs[d].append({'by': m['id'], 'kind': 'measure', 'name': m['name'], 'via': 'dax'})
     for c in core['calculated_columns']:
-        for d in c.get('measure_dependencies', []) + c.get('column_dependencies', []):
+        for d in c.get('measure_dependencies', []) + c.get('column_dependencies', []) + c.get('table_dependencies', []):
             refs[d].append({'by': c['id'], 'kind': 'calculated_column', 'name': f"{c['table']}[{c['name']}]", 'via': 'dax'})
+    for t in core.get('calculated_tables', []):
+        # a calculated table is built from these at refresh: none of them is dead while it exists
+        for d in t.get('measure_dependencies', []) + t.get('column_dependencies', []) + t.get('table_dependencies', []):
+            refs[d].append({'by': t['table_id'], 'kind': 'calculated_table', 'name': t['table'], 'via': 'dax'})
     for g in core['calculation_groups']:
         for it in g['items']:
             for d in it.get('measure_dependencies', []) + it.get('column_dependencies', []):
                 refs[d].append({'by': g['id'], 'kind': 'calculation_item', 'name': f"{g['table']}/{it['name']}", 'via': 'dax'})
     for r in core['roles']:
         for tp in r['table_permissions']:
-            for d in tp.get('column_dependencies', []):
+            for d in tp.get('column_dependencies', []) + tp.get('measure_dependencies', []) + tp.get('table_dependencies', []):
                 refs[d].append({'by': r['id'], 'kind': 'role', 'name': r['name'], 'via': 'rls'})
+            if tp.get('table_id') and tp.get('filter_expression'):
+                refs[tp['table_id']].append({'by': r['id'], 'kind': 'role', 'name': r['name'], 'via': 'rls_filter'})
     for r in core['relationships']:
         for cid in (r.get('from_column_id'), r.get('to_column_id')):
             if cid:
@@ -363,6 +369,7 @@ def main():
     md.append('| Kind | Object | Direct refs | Transitive measures | Remove radius |\n|---|---|---|---|---|')
     md += [f"| {x['kind']} | {x['name']} | {len(x['direct_references'])} | {len(x.get('transitive_measures', []))} | {x['blast_radius']['remove']} |" for x in impact[:25]]
     md.append('\n## Trust ladder\n')
+    md.append('UNDEFINED means no description and no test in this pack, not that the number is wrong.\n')
     md.append('| Measure | Rung | Tests | Control totals passed |\n|---|---|---|---|')
     md += [f"| {l['name']} | {l['rung']} | {', '.join(l['tests']) or '-'} | {', '.join(l['control_totals_passed']) or '-'} |" for l in ladder]
     md.append('\n## Glossary stubs (meaning is DERIVED from expression patterns where possible; plain English and accountable role are for the reviewer and the client)\n')

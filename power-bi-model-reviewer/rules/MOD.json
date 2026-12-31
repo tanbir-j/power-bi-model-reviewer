@@ -2,7 +2,7 @@
   "family": "MOD",
   "name": "Model structure",
   "tier": 1,
-  "ruleset_version": "2.2.1",
+  "ruleset_version": "2.3.0",
   "rules": [
     {
       "id": "MOD-001",
@@ -86,6 +86,24 @@
       "result_type": "CANDIDATE",
       "authority": "Microsoft Learn: Row-level security (RLS) with Power BI (power-bi/enterprise/service-admin-rls); Roles in workspaces (power-bi/collaborate-share/service-roles-new-workspaces)",
       "interpretation": "Row-level security restricts Viewers only. Admins, Members and Contributors can edit the model and see every row. That is intended for developers and deployment identities and a leak for report readers. Counts are role assignments, not people: a group is one assignment and can hold hundreds. Ask who holds each role and whether readers reach the report through an app or the Viewer role. Workspace roles are not in the project files; supply counts in the capture pack."
+    },
+    {
+      "id": "MOD-010",
+      "name": "Table with no row filter built from tables that have one",
+      "handler": "unsecured_table_from_secured",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: Row-level security (RLS) guidance in Power BI Desktop (power-bi/guidance/rls-guidance); calculated tables are evaluated at refresh, without the reader's role",
+      "interpretation": "A row filter protects only the table that carries it. A calculated table copies rows out from under the filter at refresh and serves them to every reader. Sometimes that is intended (a list of names everyone may see). Ask what a restricted reader may enumerate, then add a filter to the calculated table or object-level security to its sensitive columns. Test with View as and COUNTROWS."
+    },
+    {
+      "id": "MOD-011",
+      "name": "Volatile function in a calculated table, calculated column or role",
+      "handler": "volatile_outside_measure",
+      "default_severity": "review",
+      "result_type": "OBSERVED",
+      "authority": "Microsoft Learn: TODAY and NOW (DAX) are evaluated when a calculated column or table is processed (dax/today-function-dax)",
+      "interpretation": "In a calculated table or column the value is fixed at refresh, so two refreshes of the same source on different days give different rows, and \"current\" means \"at last refresh\". Use a governed as-of date from the source. In a role filter the function runs at query time, which is usually right for expiring access; confirm the time zone is the one intended."
     }
   ]
 }
