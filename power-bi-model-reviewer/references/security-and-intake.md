@@ -20,6 +20,10 @@ Intake is a client-side step. When raw artefacts arrive without a manifest, run 
 - Never mutate the original artefacts.
 - Never copy a filter value, a file path or a principal's name into the evidence core's derived fields, a rule result or a finding. Report filters and bookmarks keep the count and kind of their values; file sources are described as a drive-letter path or a network share; workspace access is counts by role and type. The locator says where the client can read the detail. Power Query text is kept as supplied, so a path remains in the query expression and nowhere else; the diff reports that a query changed by length and hash and does not reprint it. A regression case runs the whole pipeline on a model seeded with a path, filter values and a named access list, and fails if any of them appears in any generated file.
 
+## Where the client's code may appear
+
+The review reads DAX, M and role filters in order to review them, but it reproduces them in one place only: the code companion (`code/`), which `build_handover_guide.py` writes for the client as a copy of their own code. Two generated files also carry DAX because the client runs or builds from them: `equivalence-tests.dax` on a repeat review, which holds the previous definition of each changed measure, and the TMDL stubs of a target design. Handle them as part of the code companion. Reports, maps, findings, rule results, the handover guide and the lists in `data/` name objects and cite files. They do not carry addresses, parameter values, filter values or filter text. A source is named by its connector and the kind of argument ("parameter ServerName", "a fixed address written in the query"). The reviewer does not paste the contents of `code/` into the chat. The folder is delivered to the client with the same care as the Power BI project, and is never committed to a repository that is not theirs.
+
 ## File statuses
 
 | Status | Meaning | Effect on the pack |

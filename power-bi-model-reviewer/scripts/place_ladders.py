@@ -129,11 +129,11 @@ def main():
         sug.append({'ladder': ladder, 'title': title, 'trigger': trigger, 'evidence': evidence, 'prerequisite': prerequisite, 'effort': effort, 'enables': enables,
                     'stability': stability, 'basis': 'PROPOSED', 'currency': None if stability == 'STABLE' else 'verify by web search and stamp the date checked'})
 
-    if fa.get('ambiguous_pairs') or rules.get('REL-001'):
+    if fa.get('ambiguous_pairs') or rules.get('REL-005'):  # a bidirectional bridge with no ambiguous path is a pattern, not a problem
         add('architecture', 'Single-direction star: remove bidirectional filters, move slicer effects to CROSSFILTER or the dimension side', 'REL-001 / REL-005 results', ev('REL-001') or ev('REL-005'), 'none', 'S', 'unambiguous filter paths; RLS that cannot leak through a bidirectional edge')
     if mixed:
         add('architecture', 'Flatten snowflaked dimensions into the conformed dimension', f"{len(mixed)} table(s) both on the one and many side", [e for t in mixed for e in t['evidence']][:3], 'source query change', 'M', 'one hop per filter; simpler DAX')
-    if not date_marked:
+    if not date_marked and (rules.get('MOD-002') or rules.get('MOD-003')):
         add('architecture', 'Add and mark a date table; turn off auto date/time', 'MOD-002 / MOD-003', ev('MOD-002') or ev('MOD-003'), 'none', 'S', 'correct time intelligence; fiscal calendars')
     if fact_fk_visible:
         add('architecture', 'Hide foreign keys and technical columns; set summarisation to none', 'MOD-004 / MOD-005', ev('MOD-005'), 'none', 'S', 'a field list users can read')

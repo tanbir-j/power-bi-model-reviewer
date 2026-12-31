@@ -54,6 +54,100 @@ QUERY_FEATURES = [
 MEASURE_REF = re.compile(r"(?:(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_]*))\s*)?\[([^\]]+)\]")
 
 
+def _s(v):
+    """A TMDL property that is text by definition. The parser reads a bare 0 as a number; a format string of 0 is still a string."""
+    return None if v is None or isinstance(v, bool) else str(v)
+
+
+DAX_RESERVED = {'not', 'in', 'and', 'or', 'return', 'var', 'define', 'evaluate', 'measure', 'column', 'table', 'order', 'by', 'asc', 'desc', 'start', 'at', 'true', 'false'}
+VOLATILE = re.compile(r'\b(TODAY|NOW|UTCNOW|UTCTODAY|RAND|RANDBETWEEN)\s*\(', re.I)
+
+
+def source_display(s):
+    """How a source is named in anything a person reads outside code/: the connector and the kind of argument,
+    never the address. The address itself is in the code companion."""
+    arg, conn = str(s.get('first_argument') or ''), s.get('connector') or 'source'
+    if s.get('argument_is_parameter'):
+        what = f'parameter {arg}'
+    elif arg.startswith('<'):
+        what = 'the contents of another source'
+    elif arg.startswith('"<'):
+        what = arg.strip('"<>')  # already a placeholder, such as a kind of path and a short hash
+    elif arg.startswith('"'):
+        what = 'a fixed address written in the query'
+    else:
+        what = 'an expression' if arg else ''
+    return f'{conn} ({what})' if what else conn
+
+
+def security_reach(core):
+    """Which tables a row filter reaches, from the definition alone.
+
+    A row filter on a table also filters every table it can reach through active relationships: always from the
+    'to' end to the 'from' end, and the other way only where the relationship applies the security filter in both
+    directions. Returns {table_id: {'direct': [role names], 'via': [ids of the filtered tables that reach it]}}.
+    Tables missing from the result are read in full by every member of every role. DERIVED: it says what the
+    relationships allow, not what a test as a member of the role would show.
+    """
+    direct = {}
+    for r in core.get('roles') or []:
+        for tp in r.get('table_permissions') or []:
+            if tp.get('filter_expression') and tp.get('table_id'):
+                direct.setdefault(tp['table_id'], set()).add(r['name'])
+    nxt = {}
+    for r in core.get('relationships') or []:
+        if r.get('resolution') != 'RESOLVED' or r.get('is_active') is False:
+            continue
+        a, b = r.get('from_table_id'), r.get('to_table_id')
+        nxt.setdefault(b, set()).add(a)
+        one_to_one = str(r.get('from_cardinality')).lower() == 'one' and str(r.get('to_cardinality')).lower() == 'one'
+        if one_to_one or str(r.get('security_filtering_behavior') or '').lower().startswith('both'):
+            nxt.setdefault(a, set()).add(b)
+    out = {t: {'direct': sorted(roles), 'via': []} for t, roles in direct.items()}
+    for origin in sorted(direct):
+        seen, stack = {origin}, [origin]
+        while stack:
+            for y in nxt.get(stack.pop(), ()):
+                if y not in seen:
+                    seen.add(y)
+                    stack.append(y)
+                    out.setdefault(y, {'direct': [], 'via': []})['via'].append(origin)
+    return out
+
+
+def dax_code(expr):
+    """DAX with comments and string literals blanked out, so a slash in a comment is not a division and a
+    bracket in a string is not a reference. Lengths and line breaks are kept, so offsets still line up."""
+    s, out, i, n = expr or '', [], 0, len(expr or '')
+    while i < n:
+        c, nx = s[i], s[i + 1] if i + 1 < n else ''
+        if c == '"':
+            j = i + 1
+            while j < n:
+                if s[j] == '"':
+                    if j + 1 < n and s[j + 1] == '"':
+                        j += 2
+                        continue
+                    break
+                j += 1
+            out.append('"' + ' ' * max(j - i - 1, 0) + '"')
+            i = j + 1
+        elif (c == '/' and nx == '/') or (c == '-' and nx == '-'):
+            j = s.find('\n', i)
+            j = n if j < 0 else j
+            out.append(' ' * (j - i))
+            i = j
+        elif c == '/' and nx == '*':
+            j = s.find('*/', i + 2)
+            j = n if j < 0 else j + 2
+            out.append(''.join(ch if ch == '\n' else ' ' for ch in s[i:j]))
+            i = j
+        else:
+            out.append(c)
+            i += 1
+    return ''.join(out)
+
+
 def oid(kind, *parts):
     raw = '|'.join([kind, *[str(x) for x in parts]])
     return f'{kind}:{hashlib.sha1(raw.encode()).hexdigest()[:12]}'
@@ -205,8 +299,8 @@ def _add_tmdl_table(core, model_id, o, rel, tables_by_name, measures_by_name, co
             columns_by_table[tname][c['name']] = cid
             crec = {'id': cid, 'model_id': model_id, 'table_id': tid, 'table': tname, 'name': c['name'],
                     'data_type': p.get('dataType'), 'is_hidden': bool(p.get('isHidden')), 'is_key': bool(p.get('isKey')),
-                    'summarize_by': p.get('summarizeBy'), 'sort_by_column': p.get('sortByColumn'), 'format_string': p.get('formatString'),
-                    'display_folder': p.get('displayFolder'), 'data_category': p.get('dataCategory'), 'description': c.get('description'),
+                    'summarize_by': p.get('summarizeBy'), 'sort_by_column': _s(p.get('sortByColumn')), 'format_string': _s(p.get('formatString')),
+                    'display_folder': _s(p.get('displayFolder')), 'data_category': p.get('dataCategory'), 'description': c.get('description'),
                     'source_column': p.get('sourceColumn'), 'expression': c.get('expression') or None,
                     'is_available_in_mdx': p.get('isAvailableInMdx', True), 'annotations': c['annotations'], 'basis': 'OBSERVED', 'evidence': evs}
             core['columns'].append(crec)
@@ -216,8 +310,8 @@ def _add_tmdl_table(core, model_id, o, rel, tables_by_name, measures_by_name, co
             mid = oid('measure', model_id, c['name'])
             measures_by_name[c['name']] = mid
             core['measures'].append({'id': mid, 'model_id': model_id, 'table_id': tid, 'table': tname, 'name': c['name'],
-                                     'expression': c.get('expression'), 'description': c.get('description'), 'format_string': p.get('formatString'),
-                                     'display_folder': p.get('displayFolder'), 'is_hidden': bool(p.get('isHidden')),
+                                     'expression': c.get('expression'), 'description': c.get('description'), 'format_string': _s(p.get('formatString')),
+                                     'display_folder': _s(p.get('displayFolder')), 'is_hidden': bool(p.get('isHidden')),
                                      'data_type': p.get('dataType'), 'annotations': c['annotations'], 'basis': 'OBSERVED', 'evidence': evs})
         elif k == 'hierarchy':
             levels = [{'name': l['name'], 'column': l['properties'].get('column'), 'ordinal': l['properties'].get('ordinal', i)}
@@ -633,7 +727,7 @@ def load_capture_pack(core, cap_dir: Path, pack_rel='capture'):
     for f, rows in [loaded.get('tests', (None, []))]:
         for i, r in enumerate(rows):
             core['runtime_evidence'].append({'id': oid('runtime', 'capture-test', r.get('test_id'), i), 'model_id': model_id, 'kind': 'capture_test', 'test_id': r.get('test_id'),
-                                             'subject': r.get('subject'), 'result': r.get('result'), 'expected': r.get('expected'), 'status': r.get('status') or None,
+                                             'subject': r.get('subject'), 'test_kind': r.get('kind') or None, 'result': r.get('result'), 'expected': r.get('expected'), 'status': r.get('status') or None,
                                              'tool': 'capture-pack', 'captured_at': r.get('captured_at'), 'basis': 'OBSERVED', 'evidence': [ev(f'{pack_rel}/{f.name}', f'row:{i + 2}')]})
             added['runtime_evidence'] += 1
     if drift and any(a['adapter'] in ('tmdl', 'tmsl') for a in core['adapters']):
@@ -730,17 +824,28 @@ def derive_dependencies(core):
 
     def table_refs(expr, model_id):
         found = set()
+        code = dax_code(expr)
         for name, tid in (tables_by_model.get(model_id) or {}).items():
-            pat = r"'" + re.escape(name) + r"'(?!\s*\[)" if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name) else r'\b' + re.escape(name) + r'\b(?!\s*\[)'
-            if re.search(pat, expr or ''):
+            pats = [r"'" + re.escape(name) + r"'"]
+            if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name):
+                pats.append(r'(?<![\w\'])' + re.escape(name) + r'(?![\w\'])')
+            if any(re.search(p, code) for p in pats):  # a table named with or without a column after it is a table in use
                 found.add(tid)
         return sorted(found)
 
     def resolve(expr, model_id, own_table):
         mdeps, cdeps, unresolved = set(), set(), []
-        for m in MEASURE_REF.finditer(expr or ''):
+        code = dax_code(expr)
+        variables = {v.lower() for v in re.findall(r'\bVAR\s+([A-Za-z_][A-Za-z0-9_]*)', code, re.I)}
+        # names given to columns of a virtual table: ADDCOLUMNS(..., "Name", ...), SUMMARIZE, SELECTCOLUMNS, ROW
+        virtual = {v.lower() for v in re.findall(r'"([^"\n]{1,80})"\s*,', expr or '')}
+        for m in MEASURE_REF.finditer(code):
             table = m.group(1) or m.group(2)
             name = m.group(3)
+            if table and not m.group(1) and table.lower() in DAX_RESERVED:
+                table = None  # NOT [Measure], RETURN [Measure]: a keyword, not a table
+            if table and not m.group(1) and table.lower() in variables:
+                continue  # a column of a table held in a variable
             if table:
                 cid = ((cols_by_model.get(model_id) or {}).get(table) or {}).get(name)
                 if cid:
@@ -755,7 +860,7 @@ def derive_dependencies(core):
                     cid = ((cols_by_model.get(model_id) or {}).get(own_table) or {}).get(name)
                     if cid:
                         cdeps.add(cid)
-                    else:
+                    elif name.lower() not in virtual:
                         unresolved.append(f'[{name}]')
         return sorted(mdeps), sorted(cdeps), unresolved
 
@@ -768,6 +873,16 @@ def derive_dependencies(core):
     for c in core['calculated_columns']:
         md, cd, un = resolve(c.get('expression'), c['model_id'], c.get('table'))
         c['measure_dependencies'], c['column_dependencies'], c['unresolved_references'] = md, cd, un
+        c['table_dependencies'] = [t for t in table_refs(c.get('expression'), c['model_id']) if t != c.get('table_id')]
+        c['volatile_functions'] = sorted({v.upper() for v in VOLATILE.findall(dax_code(c.get('expression')))})
+    for t in core['calculated_tables']:
+        # a calculated table is built from other tables at refresh: those tables and columns are in use, and its security is its own
+        md, cd, un = resolve(t.get('expression'), t['model_id'], t.get('table'))
+        t['measure_dependencies'], t['column_dependencies'], t['unresolved_references'] = md, cd, un
+        t['table_dependencies'] = [x for x in table_refs(t.get('expression'), t['model_id']) if x != t.get('table_id')]
+        t['volatile_functions'] = sorted({v.upper() for v in VOLATILE.findall(dax_code(t.get('expression')))})
+    for m in core['measures']:
+        m['volatile_functions'] = sorted({v.upper() for v in VOLATILE.findall(dax_code(m.get('expression')))})
     for g in core['calculation_groups']:
         for it in g['items']:
             md, cd, un = resolve(it.get('expression'), g['model_id'], g.get('table'))
@@ -776,6 +891,12 @@ def derive_dependencies(core):
         for tp in r['table_permissions']:
             md, cd, un = resolve(tp.get('filter_expression'), r['model_id'], tp.get('table'))
             tp['column_dependencies'], tp['unresolved_references'] = cd, un
+            tp['measure_dependencies'] = md
+            tp['table_id'] = tp.get('table_id') or (tables_by_model.get(r['model_id']) or {}).get(tp.get('table'))
+            tp['table_dependencies'] = table_refs(tp.get('filter_expression'), r['model_id'])
+            code = dax_code(tp.get('filter_expression'))
+            tp['volatile_functions'] = sorted({v.upper() for v in VOLATILE.findall(code)})
+            tp['lookup_calls'] = len(re.findall(r'\bLOOKUPVALUE\s*\(', code, re.I))
 
 
 def derive_table_roles(core):
@@ -794,13 +915,19 @@ def derive_table_roles(core):
                 many_side[tid] = many_side.get(tid, 0) + 1
             else:
                 one_side[tid] = one_side.get(tid, 0) + 1
+    rel_cols = set()
+    for r in core['relationships']:
+        rel_cols.update(c for c in (r.get('from_column_id'), r.get('to_column_id')) if c)
     for t in core['tables']:
         m, o, mm = many_side.get(t['id'], 0), one_side.get(t['id'], 0), m2m.get(t['id'], 0)
         has_measures = any(x['table_id'] == t['id'] for x in core['measures'])
+        cols = [c for c in core['columns'] if c['table_id'] == t['id']]
+        payload = [c for c in cols if c['id'] not in rel_cols]
         if t.get('is_calculation_group'):
             role = 'calculation_group'
         elif (m or mm) and not o:
-            role = 'bridge' if (t.get('is_hidden') and (m + mm) >= 2 and not has_measures) else 'fact'
+            # a bridge joins two or more tables and carries at most one column of its own (a weight or a flag)
+            role = 'bridge' if ((m + mm) >= 2 and not has_measures and len(payload) <= 1) else 'fact'
         elif o and not m:
             role = 'dimension'
         elif m and o:
@@ -901,6 +1028,20 @@ def resolve_bindings(core):
                 continue
         b['resolved_object_id'] = target['id'] if target else None
         b['resolution'] = 'RESOLVED' if target else ('UNRESOLVED' if kind in ('measure', 'column', 'aggregation', 'hierarchy_level') else 'NOT_APPLICABLE')
+    by_visual = {}
+    for b in core['report_bindings']:
+        by_visual.setdefault(b.get('visual_id'), []).append(b)
+    for v in core['report_visuals']:
+        name = str(v.get('name') or '')
+        if not re.fullmatch(r'[0-9a-fA-F-]{12,}', name):
+            v['label'] = name
+            continue
+        title = (v.get('formatting') or {}).get('title_text')
+        bs = by_visual.get(v['id'], [])
+        vals = list(dict.fromkeys(str(b.get('property')) for b in bs if b.get('kind') in ('measure', 'aggregation') and b.get('property')))
+        cats = list(dict.fromkeys(str(b.get('property') or b.get('level') or b.get('entity')) for b in bs if b.get('kind') in ('column', 'hierarchy_level')))
+        what = (', '.join(vals[:2]) + (' and more' if len(vals) > 2 else '')) + (' by ' + cats[0] if cats and vals else (cats[0] if cats else ''))
+        v['label'] = f"{v.get('visual_type') or 'visual'}" + (f' "{title}"' if title else (f' of {what}' if what else ''))
     for bm in core['report_bookmarks']:
         for f in bm.get('filters') or []:
             fr = f.get('field') or {}

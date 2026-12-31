@@ -16,6 +16,9 @@ Outputs (Mermaid .mmd, Markdown .md and one neutral graph JSON):
 """
 from __future__ import annotations
 import argparse, json, re
+import sys
+sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from build_evidence_core import source_display  # noqa: E402
 from collections import defaultdict
 from pathlib import Path
 
@@ -201,10 +204,10 @@ def main():
     l = ['flowchart LR']
     qid = {qq['id']: safe(qq['id']) for qq in core['queries']}
     for s in core['sources']:
-        l.append(f'  {safe(s["id"])}[("{q(s["name"])}<br/>{s.get("basis")}")]')
+        l.append(f'  {safe(s["id"])}[("{q(source_display(s))}<br/>{s.get("basis")}")]')
         for qi in s.get('used_by_query_ids', []):
             l.append(f'  {safe(s["id"])} --> {qid.get(qi, safe(qi))}')
-        nodes.append({'id': s['id'], 'kind': 'source', 'label': s['name'], 'basis': s.get('basis'), 'evidence': s.get('evidence', [])})
+        nodes.append({'id': s['id'], 'kind': 'source', 'label': source_display(s), 'basis': s.get('basis'), 'evidence': s.get('evidence', [])})
     for qq in core['queries']:
         kind = qq.get('kind')
         shp = ('>"', '"]') if kind == 'parameter' else ('["', '"]')

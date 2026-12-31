@@ -13,6 +13,10 @@ Two rules look for structure repeated where a dimension should carry it. MOD-008
 
 Three rules sit at tier 1 although they concern the report or the workspace, because they change what a number means: REP-013 (hidden or locked filter with a hard-coded value), REP-014 (bookmark that restores filters) and MOD-009 (security roles bypassed by workspace role). GOV-009 to GOV-011 cover definitions and components outside the model, and PQ-004 covers files read from a drive or a share.
 
+Three rules read what calculated tables and roles depend on. MOD-010 finds a calculated table that no row filter is on or reaches, built from tables that are restricted: it is filled at refresh without the reader's role, so it shows every reader what the filters were meant to restrict. MOD-011 finds `TODAY()`, `NOW()` and their UTC forms in a calculated table, a calculated column or a role, where the result depends on the day of the refresh or the query. GOV-012 finds an object labelled deprecated, legacy or old that a measure, calculated table, calculated column or role still depends on.
+
+Rules that read DAX read it with comments and string literals blanked out, so a slash in a comment is not a division and a name inside a string is not a reference. MOD-002 (no marked date table) fires only where the model uses time intelligence or joins on a date column.
+
 ## Result types
 
 - `CANDIDATE`: needs contextual judgement. A bidirectional relationship, a many-to-many, an inactive relationship and a pie chart are all candidates: justified in some models, harmful in others.

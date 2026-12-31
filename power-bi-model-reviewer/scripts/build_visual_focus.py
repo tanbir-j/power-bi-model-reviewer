@@ -437,7 +437,7 @@ def build(core, checks, cov, limit):
         v, rules, score = c[4], c[5], c[6]
         fam, before, after, changes = describe(core, v, fired_all.get(v['id'], set()))
         page = pages.get(v.get('page_id')) or {}
-        focus.append({'rank': n, 'visual_id': v['id'], 'page_id': v.get('page_id'), 'page': page.get('display_name') or v.get('page'), 'visual': v.get('name'),
+        focus.append({'rank': n, 'visual_id': v['id'], 'page_id': v.get('page_id'), 'page': page.get('display_name') or v.get('page'), 'visual': v.get('name'), 'label': v.get('label') or v.get('name'),
                       'visual_type': v.get('visual_type'), 'selected_for': sorted(rules), 'score': score, 'before': before, 'after': after, 'changes': changes,
                       'sketch': f'focus-{n}.svg', 'evidence_refs': v.get('evidence') or [], 'basis': 'PROPOSED'})
         svgs.append((f'focus-{n}.svg', sketch(fam, before, after, theme_colours)))
@@ -465,8 +465,8 @@ def to_md(d):
     if not d['focus']:
         md.append('No visual met the bar for a sketch.')
     for f in d['focus']:
-        md.append(f"### {f['rank']}. {f['page']} / {f['visual']} ({f['visual_type']})\n")
-        md.append(f"![Before and after sketch of {f['visual']}]({f['sketch']})\n")
+        md.append(f"### {f['rank']}. {f['page']} / {f.get('label') or f['visual']} ({f['visual_type']})\n")
+        md.append(f"![Before and after sketch of {f.get('label') or f['visual']}]({f['sketch']})\n")
         md.append('| Change | Why | Rule | In the sketch |\n|---|---|---|---|')
         for c in f['changes']:
             md.append(f"| {c['change']} | {c['principle']} | {c['rule_id'] or '-'} | {'yes' if c['drawn'] else 'no'} |")

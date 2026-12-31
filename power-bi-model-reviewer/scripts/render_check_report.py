@@ -11,10 +11,29 @@ written. Every statement is followed by where it comes from. Nothing here re-rea
 """
 from __future__ import annotations
 import argparse, json, os
+import sys
+sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from build_evidence_core import source_display  # noqa: E402
 from collections import defaultdict
 from pathlib import Path
 
 TIER_NAME = {1: 'Tier 1 - correctness', 2: 'Tier 2 - performance', 3: 'Tier 3 - maintainability and governance', 4: 'Tier 4 - presentation'}
+
+
+MAX_ROWS = 25  # long lists are cut here in the report; the full lists are the CSV files beside the handover guide
+
+
+def capped(rows, csv_name):
+    """The first MAX_ROWS rows of a table, with a line saying where the rest is. 0 means no limit."""
+    rows = list(rows)
+    if not MAX_ROWS or len(rows) <= MAX_ROWS:
+        return rows
+    return rows[:MAX_ROWS] + ['', f'_Showing {MAX_ROWS} of {len(rows)}. The full list is `data/{csv_name}`, written by `build_handover_guide.py`._']
+
+
+def findings_of(data):
+    """Findings from a file that holds either {"findings": [...]} or a bare list."""
+    return data if isinstance(data, list) else (data or {}).get('findings')
 
 
 def load(p):
@@ -230,9 +249,11 @@ def build_check(core, checks, handover=None, bus_md=None, findings=None, diff_md
         for b in core['report_bindings']:
             bcount[b.get('visual_id')] += 1
         pages = {p['id']: p for p in core['report_pages']}
+        vrows = []
         for v in core['report_visuals']:
             f = v.get('formatting') or {}
-            md.append(f"| {(pages.get(v.get('page_id')) or {}).get('display_name') or v.get('page')} / {v['name']} | {v.get('visual_type')} | {bcount.get(v['id'], 0)} | {f.get('title_text') or '-'} | {'yes' if f.get('alt_text') else 'no'} |")
+            vrows.append(f"| {(pages.get(v.get('page_id')) or {}).get('display_name') or v.get('page')} / {v.get('label') or v['name']} | {v.get('visual_type')} | {bcount.get(v['id'], 0)} | {f.get('title_text') or '-'} | {'yes' if f.get('alt_text') else 'no'} |")
+        md += capped(vrows, 'visuals.csv')
         theme = core['report_themes'][0] if core['report_themes'] else None
         if theme:
             md.append(f"\nTheme {theme.get('name')}: {len(theme.get('data_colors') or [])} data colours, foreground {theme.get('foreground')} on background {theme.get('background')}.")
@@ -263,6 +284,9 @@ def build_check(core, checks, handover=None, bus_md=None, findings=None, diff_md
     md.append('__INSERT_UNDERSTAND__')
     md.append('\n## 12. Open items and what would close them\n')
     items = []
+    not_run = [k for k in checks.get('skipped') or [] if k.get('reason') != 'no handler']
+    if not_run:
+        items.append(f"{len(not_run)} rule(s) stopped with an error and gave no result: " + ', '.join(k['rule_id'] for k in not_run) + '. Their absence from this report is not a pass. Report the error with the model shape that caused it.')
     ur = [r for r in core['relationships'] if r.get('resolution') != 'RESOLVED']
     if ur:
         items.append(f"{len(ur)} relationship(s) reference tables not in the pack: " + ', '.join(nm[r['id']] for r in ur) + '. Supply the missing definitions or confirm they were removed.')
@@ -294,13 +318,13 @@ def build_check(core, checks, handover=None, bus_md=None, findings=None, diff_md
     # ------------------------------------------------------------------ appendices
     md.append('\n## Appendix A. Inventories\n')
     md.append('### Sources and queries\n')
-    md.append('| Source | Connector | First argument | Used by |\n|---|---|---|---|')
+    md.append('Addresses, parameter values and filter text are not reproduced in this report. They are in the code companion (`code/`), written by `build_handover_guide.py`.\n')
+    md.append('| Source | Connector | Argument | Used by |\n|---|---|---|---|')
     for s_ in src:
-        md.append(f"| {s_['name']} | {s_['connector']} | {'parameter' if s_.get('argument_is_parameter') else (s_.get('first_argument') or '-')} | {len(s_.get('used_by_query_ids', []))} queries |")
+        md.append(f"| {source_display(s_)} | {s_['connector']} | {'parameter' if s_.get('argument_is_parameter') else 'written into the query'} | {len(s_.get('used_by_query_ids', []))} queries |")
     md.append('\n| Query | Kind | Language | Loads to | Features |\n|---|---|---|---|---|')
     tn = {t['id']: t['name'] for t in core['tables']}
-    for q in core['queries']:
-        md.append(f"| {q['name']} | {q['kind']} | {q['language']} | {tn.get(q.get('destination_table_id'), '-')} | {', '.join(q.get('features', [])) or '-'} |")
+    md += capped((f"| {q['name']} | {q['kind']} | {q['language']} | {tn.get(q.get('destination_table_id'), '-')} | {', '.join(q.get('features', [])) or '-'} |" for q in core['queries']), 'queries.csv')
     md.append('\n### Semantic model\n')
     md.append('| Table | Role | Hidden | Columns | Measures | Rows (capture) | Description |\n|---|---|---|---|---|---|---|')
     ccount, mcount = defaultdict(int), defaultdict(int)
@@ -308,20 +332,19 @@ def build_check(core, checks, handover=None, bus_md=None, findings=None, diff_md
         ccount[c['table_id']] += 1
     for m in ms:
         mcount[m['table_id']] += 1
-    for t in core['tables']:
-        md.append(f"| {t['name']} | {(t.get('role_by_topology') or {}).get('value')} | {'yes' if t.get('is_hidden') else 'no'} | {ccount[t['id']]} | {mcount[t['id']]} | {(t.get('statistics') or {}).get('row_count', '-')} | {'yes' if t.get('description') else 'no'} |")
+    md += capped((f"| {t['name']} | {(t.get('role_by_topology') or {}).get('value')} | {'yes' if t.get('is_hidden') else 'no'} | {ccount[t['id']]} | {mcount[t['id']]} | {(t.get('statistics') or {}).get('row_count', '-')} | {'yes' if t.get('description') else 'no'} |"
+                  for t in core['tables']), 'tables.csv')
     md.append('\n| Relationship | Cardinality | Direction | Active | Security |\n|---|---|---|---|---|')
-    for r in core['relationships']:
-        md.append(f"| {nm[r['id']]} | {r.get('from_cardinality')}:{r.get('to_cardinality')} | {r.get('cross_filtering_behavior')} | {'yes' if r.get('is_active', True) else 'no'} | {r.get('security_filtering_behavior')} |")
+    md += capped((f"| {nm[r['id']]} | {r.get('from_cardinality')}:{r.get('to_cardinality')} | {r.get('cross_filtering_behavior')} | {'yes' if r.get('is_active', True) else 'no'} | {r.get('security_filtering_behavior')} |"
+                  for r in core['relationships']), 'relationships.csv')
     if core['roles']:
-        md.append('\n| Role | Permission | Table filters |\n|---|---|---|')
+        md.append('\n| Role | Permission | Tables with a row filter | Filter text |\n|---|---|---|---|')
         for r in core['roles']:
-            md.append(f"| {r['name']} | {r.get('model_permission')} | " + '; '.join(f"{tp['table']}: {tp.get('filter_expression')}" for tp in r['table_permissions']) + ' |')
+            md.append(f"| {r['name']} | {r.get('model_permission')} | " + (', '.join(tp['table'] for tp in r['table_permissions'] if tp.get('filter_expression')) or '-') + ' | `code/roles/` |')
     md.append('\n### DAX catalogue\n')
     md.append('| Measure | Table | Folder | Format | Depends on | Described |\n|---|---|---|---|---|---|')
-    for m in ms:
-        deps = ', '.join(nm.get(x, x) for x in m.get('measure_dependencies', []))
-        md.append(f"| [{m['name']}] | {m.get('table')} | {m.get('display_folder') or '-'} | {m.get('format_string') or '-'} | {deps or '-'} | {'yes' if m.get('description') else 'no'} |")
+    md += capped((f"| [{m['name']}] | {m.get('table')} | {m.get('display_folder') or '-'} | {m.get('format_string') or '-'} | {', '.join(nm.get(x, x) for x in m.get('measure_dependencies', [])) or '-'} | {'yes' if m.get('description') else 'no'} |"
+                  for m in ms), 'measures.csv')
     if core['calculation_groups']:
         for g in core['calculation_groups']:
             md.append(f"\nCalculation group {g['table']} (precedence {g.get('precedence')}): " + ', '.join(i['name'] for i in g['items']) + '.')
@@ -374,12 +397,14 @@ def main():
     ap.add_argument('--diff')
     ap.add_argument('--focus', help='directory from build_visual_focus.py')
     ap.add_argument('--posture', default='own-model')
+    ap.add_argument('--max-rows', type=int, default=MAX_ROWS, help='rows shown of each long list before pointing at its CSV file; 0 shows everything')
     args = ap.parse_args()
+    globals()['MAX_ROWS'] = args.max_rows
     core = load(args.core)
     checks = load(args.checks) or {'results': []}
     handover = load(Path(args.handover) / 'handover.json') if args.handover else None
     bus_md = (Path(args.maps) / 'bus-matrix.md').read_text(encoding='utf-8') if args.maps and (Path(args.maps) / 'bus-matrix.md').exists() else None
-    findings = (load(args.findings) or {}).get('findings') if args.findings else None
+    findings = findings_of(load(args.findings)) if args.findings else None
     diff_md = (Path(args.diff) / 'diff.md').read_text(encoding='utf-8') if args.diff and (Path(args.diff) / 'diff.md').exists() else None
     md = [b for b in build_check(core, checks, handover, bus_md, findings, diff_md, args.posture, focus_md=focus_block(args.focus, args.out)) if b != '__INSERT_UNDERSTAND__']
     Path(args.out).write_text('\n'.join(md) + '\n', encoding='utf-8')
