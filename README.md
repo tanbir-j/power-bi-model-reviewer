@@ -87,7 +87,7 @@ Version 0.9.0. The pipeline passes its regression suite on synthetic fixtures. 0
 
 ### Known limits in 0.9.0
 
-- Unused objects are candidates, never instructions. References are read from measures, calculated columns, calculated tables, calculation items, role filters, visuals, filters and bookmarks. They are not yet read from dynamic format strings, KPI definitions or detail rows expressions, and reports that were not supplied are invisible. Confirm before removing anything.
+- Unused objects are candidates, never instructions. References are read from measures, calculated columns, calculated tables, calculation items, role filters, the fields placed on visuals, filters and bookmark filters. They are not yet read from conditional formatting rules, dynamic titles, dynamic format strings, KPI definitions or detail rows expressions, so a measure used only in one of those is listed as unused. Fields offered only through a field parameter may not be counted, a visual reachable only through a bookmark is not traced, and perspectives are not read. Reports that were not supplied are invisible. Confirm before removing anything.
 - Object-level security is not read. Row-level security is: where each filter sits, what it reaches through relationships, and which workspace roles bypass it.
 - The capture tests do not record whose identity they ran under. A control total that passes for a workspace admin is not one a restricted reader can reproduce.
 - In the handover guide, the source shown for a fact table can be a query the script reads for enrichment, not the query it starts from. Check it against the table's script in the code companion.
